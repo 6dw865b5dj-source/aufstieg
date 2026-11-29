@@ -5,7 +5,7 @@ extends BaseScreen
 const TX_NAMES := {"kauf": "Kauf", "verkauf": "Verkauf", "dividende": "Dividende", "kredit": "Kredit",
 		"tilgung": "Sondertilgung", "ausbuchung": "Ausbuchung", "kupon": "Zinszahlung", "ausschuettung": "Ausschüttung",
 		"rueckzahlung": "Rückzahlung", "faelligkeit": "Fälligkeit", "leerverkauf": "Leerverkauf", "eindeckung": "Eindeckung",
-		"kompensation": "Dividendenausgleich", "bezugsrechte": "Bezugsrechte", "verlust": "Verlust"}
+		"kompensation": "Dividendenausgleich", "bezugsrechte": "Bezugsrechte", "verlust": "Verlust", "immobilie": "Immobilie"}
 
 var _sub: Label
 var _pos: Tree
@@ -30,7 +30,7 @@ func build() -> void:
 	_tax_card = tc
 	row.add_child(tc)
 	_tax = UI.kv(UI.body(tc), ["Freistellungsauftrag", "davon genutzt", "Aktienverlusttopf", "Allg. Verlusttopf",
-			"Steuer dieses Jahr", "Kursgewinne dieses Jahr", "Dividenden/Zinsen dieses Jahr", "Private Veräußerungen (Krypto/Gold)"], 1)
+			"Steuer dieses Jahr", "Kursgewinne dieses Jahr", "Dividenden/Zinsen dieses Jahr", "Private Veräußerungen (Krypto/Gold/Immobilien)"], 1)
 
 	var pc := UI.card("Positionen")
 	add_child(pc)
@@ -135,7 +135,7 @@ func refresh() -> void:
 	_tax["Steuer dieses Jahr"].text = Money.fmt(p.tax_year)
 	UI.set_val(_tax["Kursgewinne dieses Jahr"], UI.signed_money(p.realized_year), UITheme.sign_color(float(p.realized_year)))
 	_tax["Dividenden/Zinsen dieses Jahr"].text = Money.fmt(p.dividends_year + p.interest_year)
-	UI.set_val(_tax["Private Veräußerungen (Krypto/Gold)"], UI.signed_money(p.private_gains_year) + " (Abrechnung zum Jahresende)",
+	UI.set_val(_tax["Private Veräußerungen (Krypto/Gold/Immobilien)"], UI.signed_money(p.private_gains_year) + " (Abrechnung zum Jahresende)",
 			UITheme.sign_color(float(p.private_gains_year)))
 
 	_orders.clear()

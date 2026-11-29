@@ -87,10 +87,13 @@ func show_main_menu() -> void:
 	var seed_edit := LineEdit.new()
 	seed_edit.placeholder_text = "Welt-Seed (leer = zufällig)"
 	b.add_child(seed_edit)
+	var test_cb := CheckBox.new()
+	test_cb.text = "Testmodus: 200.000 € Startkapital, 5.500 € brutto (zum Ausprobieren der Immobilien)"
+	b.add_child(test_cb)
 	b.add_child(UI.button("Spiel starten", func() -> void:
 		var sd := int(seed_edit.text) if seed_edit.text.is_valid_int() else randi() % 1000000
 		var nm := name_edit.text.strip_edges()
-		start_new_game(nm if nm != "" else "Alex", sd)))
+		start_new_game(nm if nm != "" else "Alex", sd, test_cb.button_pressed)))
 
 	var saves := SaveGame.list_saves()
 	var lc := UI.card("Spiel laden")
@@ -101,7 +104,8 @@ func show_main_menu() -> void:
 	for s in saves:
 		var row := UI.hbox()
 		lb.add_child(row)
-		var info := UI.label("%s – %s   (%s)" % [s.get("player", "?"), s.get("date", "?"), Money.fmt_big(float(s.get("net_worth", 0.0)))])
+		var info := UI.label("%s – %s   (%s)%s" % [s.get("player", "?"), s.get("date", "?"), Money.fmt_big(float(s.get("net_worth", 0.0))),
+				"  [Test]" if s.get("test_start", false) else ""])
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
 		var slot := str(s["slot"])
@@ -109,10 +113,10 @@ func show_main_menu() -> void:
 	box.add_child(UI.button("Beenden", func() -> void: get_tree().quit()))
 
 
-func start_new_game(p_name: String, seed_value: int) -> void:
+func start_new_game(p_name: String, seed_value: int, p_test_start: bool = false) -> void:
 	world = GameWorld.new()
 	world.setup(seed_value)
-	world.add_player(p_name)
+	world.add_player(p_name, "res://data", p_test_start)
 	_enter_game()
 
 
@@ -134,10 +138,14 @@ func load_game(slot: String) -> void:
 	_enter_game()
 
 
+func _slot() -> String:
+	return world.player.name.validate_filename() + ("_test" if world.test_start else "")
+
+
 func save_game() -> void:
 	if world == null:
 		return
-	var slot := world.player.name.validate_filename()
+	var slot := _slot()
 	var r := SaveGame.save(world, slot)
 	_toast(str(r["msg"]), UITheme.GREEN if r["ok"] else UITheme.RED)
 
@@ -175,7 +183,7 @@ func _enter_game() -> void:
 	_screens = {
 		"overview": OverviewScreen.new(), "market": MarketScreen.new(), "company": CompanyScreen.new(),
 		"instrument": InstrumentScreen.new(),
-		"depot": DepotScreen.new(), "bank": BankScreen.new(), "news": NewsScreen.new(),
+		"depot": DepotScreen.new(), "realestate": RealEstateScreen.new(), "bank": BankScreen.new(), "news": NewsScreen.new(),
 	}
 	for k in _screens.keys():
 		var s: BaseScreen = _screens[k]
@@ -249,7 +257,7 @@ func _build_nav() -> Control:
 	p.custom_minimum_size.x = 180
 	var v := UI.vbox(4)
 	p.add_child(v)
-	for e in [["overview", "Übersicht"], ["market", "Börse"], ["depot", "Depot"], ["bank", "Bank & Job"], ["news", "Nachrichten"]]:
+	for e in [["overview", "Übersicht"], ["market", "Börse"], ["depot", "Depot"], ["realestate", "Immobilien"], ["bank", "Bank & Job"], ["news", "Nachrichten"]]:
 		var b := UI.button(str(e[1]), show_screen.bind(str(e[0])))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
@@ -341,7 +349,7 @@ func _process(delta: float) -> void:
 			world.step_day()
 			if world.calendar.year != _last_year:
 				_last_year = world.calendar.year
-				SaveGame.save(world, world.player.name.validate_filename() + "_auto")
+				SaveGame.save(world, _slot() + "_auto")
 			if _pause_requested:
 				set_speed(0)
 				_acc = 0.0
@@ -488,6 +496,48 @@ func _screenshot_mode(dir: String) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("%s/depot2.png" % dir)
+	# Immobilien: Angebot auswählen (Finanzierungsrechner), dann mit Testkapital kaufen
+	var res: RealEstateScreen = _screens["realestate"]
+	show_screen("realestate")
+	await get_tree().process_frame
+	var l0: Property = world.real_estate.listings[0]
+	res._select_listing(l0.id)
+	_refresh_all()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_content.scroll_vertical = 1250
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("%s/realestate_offer.png" % dir)
+	world.player.giro += Money.c(250000.0)
+	world.player.gross_base = 5500.0
+	var cheap: Property = null
+	for l in world.real_estate.listings:
+		if l.type == "wohnung" and l.occupied > 0 and (cheap == null or l.ask < cheap.ask):
+			cheap = l
+	if cheap != null:
+		res._select_listing(cheap.id)
+		print("Immobilienkauf über Maske: " + str(world.act("re_buy", {"id": cheap.id, "price": res._price.value,
+				"equity": res._equity.value, "bind": 10, "tilgung": 2.0})["msg"]))
+	world.run_days(70)
+	if not world.player.re.properties.is_empty():
+		res._sel_prop = world.player.re.properties[0].id
+	show_screen("realestate")
+	await get_tree().process_frame
+	_refresh_all()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	res._update_mgmt(true)
+	_content.scroll_vertical = 1400
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("%s/realestate_own.png" % dir)
+	show_screen("overview")
+	await get_tree().process_frame
+	_refresh_all()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("%s/overview2.png" % dir)
 	world.dispose()
 	world = null
 	show_main_menu()

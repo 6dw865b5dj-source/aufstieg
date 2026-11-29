@@ -14,6 +14,7 @@ var calendar: SimCalendar
 var macro: Macro
 var exchange: StockExchange
 var markets: Markets
+var real_estate: RealEstateMarket
 var strategies: Dictionary = {}
 var industries: Array[Industry] = []
 var industry_by_id: Dictionary = {}
@@ -28,6 +29,7 @@ var world_seed := 0
 var player: Player
 var action_log: Array[Dictionary] = []  ## Spieleraktionen für Speichern per Wiederholung
 var replaying := false
+var test_start := false  ## Testmodus: Startkapital für Immobilien-/Depottests
 
 # Statistik
 var insolvencies := 0
@@ -89,6 +91,8 @@ func setup(seed_value: int, data_dir: String = "res://data") -> void:
 						"company": c, "dps": dps, "buyback": 0})
 	markets = Markets.new()
 	markets.setup(self)
+	real_estate = RealEstateMarket.new()
+	real_estate.setup(self)
 
 
 ## Sucht ein handelbares Wertpapier (Aktie oder anderes Instrument) über den Ticker.
@@ -120,9 +124,16 @@ func _new_company(p_name: String, p_ticker: String) -> Company:
 
 
 ## Legt die Spielfigur an (Ebene 1: Privatperson mit Startkredit).
-func add_player(p_name: String, data_dir: String = "res://data") -> void:
+func add_player(p_name: String, data_dir: String = "res://data", p_test_start: bool = false) -> void:
 	player = Player.new()
 	player.setup(self, _load(data_dir + "/player_start.json"), p_name, world_seed)
+	test_start = p_test_start
+	if test_start:
+		# Testmodus: Kapital und Einkommen, um Immobilien sofort ausprobieren zu können
+		player.giro += Money.c(200000.0)
+		player.gross_base = 5500.0
+		player.score = 92.0
+		post_news("spieler", "TESTMODUS: 200.000 € Startkapital, 5.500 € brutto im Monat, Bonität 92.")
 	post_news("spieler", "Willkommen, %s! Die Bank hat dir %s ausgezahlt. Tipp: Erteile unter \"Bank\" einen Freistellungsauftrag, damit Gewinne bis 1.000 € steuerfrei bleiben." % [
 			p_name, Money.fmt(player.giro)])
 
@@ -152,6 +163,8 @@ func dispose() -> void:
 	exchange.by_ticker.clear()
 	if markets != null:
 		markets.dispose()
+	if real_estate != null:
+		real_estate.dispose()
 
 
 func active_companies() -> Array[Company]:
@@ -269,6 +282,11 @@ func _month_end(year: int, month: int) -> void:
 
 	for c in failed:
 		_insolvency(c)
+
+	real_estate.update_month(self)
+	for ev2 in real_estate.events:
+		post_news("immobilien", str(ev2["text"]))
+	real_estate.events.clear()
 
 	if player != null:
 		player.month_end(self)

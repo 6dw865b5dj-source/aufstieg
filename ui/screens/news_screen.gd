@@ -3,7 +3,7 @@ extends BaseScreen
 ## Nachrichtenticker mit Filter.
 
 const FILTERS := [["Alle", ""], ["Persönlich", "spieler"], ["Unternehmen", "firma"], ["Insolvenzen & Börsengänge", "insolvenz|ipo"],
-		["Zinsen", "zins"], ["Konjunktur & Markt", "konjunktur|markt"]]
+		["Zinsen", "zins"], ["Konjunktur & Markt", "konjunktur|markt|anlage"], ["Immobilien", "immobilien"]]
 
 var _filter: OptionButton
 var _text: RichTextLabel
@@ -34,7 +34,7 @@ func refresh() -> void:
 	_count = w.news.size()
 	var kinds := str(FILTERS[_filter.selected][1]).split("|", false)
 	var colors := {"spieler": "#4ea1ff", "insolvenz": "#f85149", "ipo": "#3fb950", "firma": "#d29922",
-			"zins": "#8792a2", "konjunktur": "#c9d1d9", "markt": "#f85149"}
+			"zins": "#8792a2", "immobilien": "#a371f7", "anlage": "#c9d1d9", "konjunktur": "#c9d1d9", "markt": "#f85149"}
 	var txt := ""
 	var shown := 0
 	for i in range(w.news.size() - 1, -1, -1):

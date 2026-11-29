@@ -398,7 +398,7 @@ aufstieg/
 │  ├─ company_ai.gd    # Strategie-KI
 │  ├─ exchange.gd      # Börse, Kursbildung, Orders
 │  ├─ instruments/     # Anleihen, ETFs, Rohstoffe, Krypto, Optionen
-│  ├─ real_estate.gd   # Immobilienmarkt, Objekte, Vermietung
+│  ├─ real_estate_market.gd, property.gd, re_portfolio.gd  # Immobilienmarkt, Objekte, Bestand des Spielers
 │  ├─ player.gd        # Spieler, Konten, Depot
 │  ├─ bank.gd          # Kredite, Bonität
 │  ├─ tax.gd           # Steuerberechnung
@@ -431,6 +431,8 @@ aufstieg/
 | Frühes Spiel | Kredit ist bei solider Strategie in 6–12 Monaten tilgbar |
 | Erste Firma (Ebene 2) | realistisch nach 1–3 Spieljahren |
 | Monopol | erfahrene Spieler nach 25–40 Spieljahren |
+| Immobilienpreise | ≈ Inflation + 1 % p. a., Rückgänge 10–20 % bei Zinsanstieg, selten Blasen |
+| Vermietete Wohnung mit Kredit | Eigenkapitalrendite ≈ 4–6 % p. a. vor Steuern, selten negativ |
 
 ---
 
@@ -441,7 +443,7 @@ aufstieg/
 | **M1 Kernsimulation** ✅ | Zeit, Makro, 5 Branchen, ~25 KI-Firmen (vereinfacht operativ), Buchhaltung, Kursbildung | Headless-Lauf über 20 Jahre mit plausiblen Zahlen |
 | **M2 Spielbar Ebene 1** ✅ | Spieler, Bank, Kredit, Bonität, Broker, Orders, Steuern, Basis-UI (Dashboard, Kursliste, Chart, Firmenprofil, Depot), Speichern | Erstes spielbares Spiel |
 | **M3 Tiefe Börse** ✅ | Anleihen, ETFs, Rohstoffe/Gold, Krypto, Optionen, Margin, Leerverkauf, Kapitalmaßnahmen, Analysten, News-System | Langzeitmotivation Ebene 1 |
-| **M3b Immobilien** | Immobilienmarkt, Kauf, Finanzierung mit Zinsbindung, Vermietung, Steuern | Zweiter Aufstiegsweg |
+| **M3b Immobilien** ✅ | Immobilienmarkt, Kauf, Finanzierung mit Zinsbindung, Vermietung, Steuern | Zweiter Aufstiegsweg |
 | **M4 Ebene 2** | Gewerbe, kleines Geschäft, Personal, ESt/GewSt/USt | Unternehmer-Pfad |
 | **M5 Ebene 3** | GmbH/AG, Fabriken, Lieferkette, F&E, Marketing, IPO, Holding | Volles Unternehmensspiel |
 | **M6 Ebene 4** | Meldeschwellen, Übernahmeangebote, Abwehr, Rivalen-KI, Kartellamt | Endgame, Siegbedingung |
@@ -516,6 +518,25 @@ Alle Anlageklassen sind handelbar (Börse → Reiter je Anlageklasse, Detailseit
 Balancing unverändert im Ziel (10 Welten × 40 Jahre): Rendite 7,9 %, Volatilität 16,6 %, 3,5 Crashs, Insolvenzen 1,1 % p. a. Tests: 42 Spieler- und 119 Marktprüfungen.
 
 Vereinfachungen: keine Vorabpauschale für ETFs, Optionsscheine nur als Kauf (kein Stillhaltergeschäft), keine Wechselkurse, keine Börsenbriefe/Bankberatung.
+
+### 14.4 Stand M3b Immobilien (29.11.2026)
+Neuer Bildschirm „Immobilien“: Märkte, Bauzinsen, Preisverlauf je Stadt, Angebote mit Finanzierungsrechner, eigene Objekte mit Verwaltung, Steuerübersicht.
+
+| Bereich | Umgesetzt |
+|---|---|
+| Markt | 4 Städte (Hafenstadt, Bergau, Neustadt, Altheim) mit eigener Miete, Bruttorendite 4,0–6,1 %, Grunderwerbsteuer 3,5–6,5 %, Bevölkerungstrend, Leerstand, Mietpreisbremse. Marktmiete folgt Löhnen und Bevölkerung; fairer Preis = Miete · 12 / Rendite, die Rendite steigt mit 0,35 × Abweichung des 10-jährigen Staatsanleihezinses. Tatsächlicher Preis träge (3,5 % Anpassung je Monat, 60 % Schwung) mit seltenen Blasen (24–48 Monate). Mietspiegel = gleitender Schnitt der Neuvertragsmieten (≈ 6 Jahre) |
+| Objekte | Eigentumswohnung, Mehrfamilienhaus (mehrere Einheiten), Gewerbe (höhere Rendite, langsamere Vermietung, Ausfälle in Rezessionen, Indexmiete). Merkmale: Fläche, Baujahr, Zustand, Energieklasse A–H, Mieter und Ist-Miete. 16 Angebote, laufend neue, teils über, teils unter Marktwert (Notverkäufe) |
+| Kauf | Grunderwerbsteuer, Notar/Grundbuch 2 %, Makler 0–5,95 %. Angebote unter dem Angebotspreis möglich (verdeckte Schmerzgrenze, höchstens 3 Versuche) |
+| Finanzierung | Annuitätendarlehen, Zinsbindung 5/10/15/20 Jahre, Tilgung 1–4 %; Zins = Staatsanleihe der Laufzeit + 1 % + Aufschlag nach Beleihungsauslauf und Bonität. Bank verlangt Eigenkapital für die Nebenkosten (Vollfinanzierung nur ab Bonität 90 mit Job), Haushaltsrechnung mit 75 % der Mieten bzw. entfallender eigener Miete. 5 % Sondertilgung pro Jahr, Vorfälligkeitsentschädigung bei Verkauf in der Zinsbindung (keine nach 10 Jahren), Anschlussfinanzierung zum dann gültigen Zins, Zwangsversteigerung nach 3 geplatzten Raten (65–80 % des Werts, Restschuld sofort fällig) |
+| Vermietung | Mieterwechsel, Leerstand je Stadt, Mietausfall mit Räumung, Neuvermietung zu 90/100/110 % der Marktmiete (Mietpreisbremse: höchstens 110 % Mietspiegel in angespannten Städten), Mieterhöhung bis Mietspiegel mit Kappungsgrenze 15/20 % in 3 Jahren und 15 Monaten Abstand (auf Wunsch automatisch durch die Hausverwaltung) |
+| Bewirtschaftung | Instandhaltung nach Alter, Verwaltung je Einheit, Nebenkosten bei Leerstand, Schäden (Wasser, Heizung, Dach), langsame Alterung; Sanierung hebt Zustand und Energieklasse, Modernisierungsumlage 8 % (max. 3 €/m²) |
+| Eigenheim | Eigentumswohnung selbst nutzen: Die eigene Miete (650 € in den Fixkosten) entfällt |
+| Steuern | Einkünfte aus Vermietung: Mieten − Schuldzinsen − Kosten − AfA (2 %, 2,5 % vor 1925, 3 % ab 2023 auf den Gebäudeanteil 60–80 % der Anschaffungskosten); anschaffungsnahe Herstellungskosten (> 15 % in 3 Jahren) werden abgeschrieben. Gemeinsamer Einkommensteuerbescheid mit Lohn und privaten Veräußerungen, Verluste mindern die Lohnsteuer (Erstattung), Verlustvortrag. Verkauf unter 10 Jahren: privates Veräußerungsgeschäft (Gewinn nach AfA-Kürzung), bei Eigennutzung im Verkaufsjahr und den zwei Vorjahren steuerfrei |
+| Verkauf | Inserieren mit Wunschpreis (Verkaufschance je Monat nach Preis/Marktwert, Markttrend und Objektart) oder Sofortverkauf an Investor für 82 % |
+
+Balancing (`tests/test_realestate.gd -- --market-only`, 6 Welten × 40 Jahre): Preise +3,1 % p. a., Mieten +3,1 %, Schwankung 4,4 % p. a., größter Rückgang Ø −11 % (schlimmster −17 %), Korrelation Zinsänderung/Preisänderung −0,31. Musterinvestition (`tests/re_balance.gd`: vermietete Wohnung, 20 % + Nebenkosten Eigenkapital, 10 Jahre): Eigenkapitalrendite vor Steuern 4,5–5,5 % p. a. je Stadt, in allen 32 Läufen positiv. Börsen-Balancing unverändert (eigener Zufallsgenerator). Tests: 45 Immobilienprüfungen. SAVE_VERSION 4.
+
+Vereinfachungen: keine Grundsteuer (umlegbar), kein gewerblicher Grundstückshandel (3-Objekt-Grenze), kein Eigenbedarf (Einzug nur in leere Wohnung), Gewerbeimmobilien noch nicht als Firmenstandort nutzbar (kommt mit Ebene 3).
 
 
 ---

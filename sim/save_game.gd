@@ -5,7 +5,7 @@ extends RefCounted
 ## Beim Laden wird die Welt neu aufgebaut und bis zum gespeicherten Tag nachgerechnet.
 ## Hinweis: Spielstände gelten nur für dieselbe Spielversion (SAVE_VERSION).
 
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 const SAVE_DIR := "user://saves"
 
 
@@ -17,6 +17,7 @@ static func save(w: GameWorld, slot: String) -> Dictionary:
 		"net_worth": Money.eur(w.player.net_worth(w)),
 		"saved_at": Time.get_datetime_string_from_system(),
 		"actions": w.action_log,
+		"test_start": w.test_start,
 	}
 	var path := "%s/%s.json" % [SAVE_DIR, slot]
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -49,13 +50,13 @@ static func load_slot(slot: String) -> GameWorld:
 	var d := GameWorld._load("%s/%s.json" % [SAVE_DIR, slot])
 	if d.is_empty() or int(d.get("version", 0)) != SAVE_VERSION:
 		return null
-	return replay(int(d["seed"]), str(d["player"]), d["actions"], int(d["day"]))
+	return replay(int(d["seed"]), str(d["player"]), d["actions"], int(d["day"]), bool(d.get("test_start", false)))
 
 
-static func replay(seed_value: int, p_name: String, actions: Array, target_day: int) -> GameWorld:
+static func replay(seed_value: int, p_name: String, actions: Array, target_day: int, p_test_start: bool = false) -> GameWorld:
 	var w := GameWorld.new()
 	w.setup(seed_value)
-	w.add_player(p_name)
+	w.add_player(p_name, "res://data", p_test_start)
 	w.replaying = true
 	for a in actions:
 		var ad: Dictionary = a

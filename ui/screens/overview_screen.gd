@@ -22,11 +22,11 @@ func build() -> void:
 	row.add_child(a)
 	_nw_big = UI.label("", 30)
 	UI.body(a).add_child(_nw_big)
-	_assets = UI.kv(UI.body(a), ["Girokonto", "Tagesgeld", "Depotwert", "Leerverkäufe", "Kredite", "Bonität"], 1)
+	_assets = UI.kv(UI.body(a), ["Girokonto", "Tagesgeld", "Depotwert", "Leerverkäufe", "Immobilien", "Kredite", "Bonität"], 1)
 
 	var m := UI.card("Letzter Monat")
 	row.add_child(m)
-	_month = UI.kv(UI.body(m), ["Einkommen (netto)", "Fixkosten", "Kreditraten", "Zinsen", "Sonstiges", "Überschuss"], 1)
+	_month = UI.kv(UI.body(m), ["Einkommen (netto)", "Fixkosten", "Kreditraten", "Zinsen", "Mieteinnahmen", "Immobilienkosten", "Baufinanzierung", "Sonstiges", "Überschuss"], 1)
 
 	var e := UI.card("Wirtschaft in %s" % world().country.name)
 	row.add_child(e)
@@ -68,7 +68,9 @@ func refresh() -> void:
 	UI.set_val(_assets["Girokonto"], Money.fmt(p.giro), UITheme.RED if p.giro < 0 else UITheme.TEXT)
 	_assets["Tagesgeld"].text = Money.fmt(p.tagesgeld)
 	_assets["Depotwert"].text = Money.fmt(p.depot_value(w))
-	var debts := p.loan_balance() + p.margin_debt
+	var rv := p.re.value(w)
+	_assets["Immobilien"].text = Money.fmt(rv) if rv > 0 else "–"
+	var debts := p.loan_balance() + p.margin_debt + p.re.debt()
 	UI.set_val(_assets["Kredite"], Money.fmt(-debts), UITheme.RED if debts > 0 else UITheme.TEXT)
 	var sv := p.short_collateral() - p.short_value(w)
 	UI.set_val(_assets["Leerverkäufe"], UI.signed_money(sv) if not p.shorts.is_empty() else "–", UITheme.sign_color(float(sv)))
@@ -81,12 +83,18 @@ func refresh() -> void:
 		var lo: int = lm["loans"]
 		var it: int = lm["interest"]
 		var ev: int = lm["events"]
+		var rent: int = lm.get("rent", 0)
+		var rc: int = lm.get("re_costs", 0)
+		var mo: int = lm.get("mortgage", 0)
+		UI.set_val(_month["Mieteinnahmen"], Money.fmt(rent) if rent > 0 else "–", UITheme.GREEN if rent > 0 else UITheme.TEXT)
+		UI.set_val(_month["Immobilienkosten"], Money.fmt(-rc) if rc > 0 else "–", UITheme.RED if rc > 0 else UITheme.TEXT)
+		UI.set_val(_month["Baufinanzierung"], Money.fmt(-mo) if mo > 0 else "–", UITheme.RED if mo > 0 else UITheme.TEXT)
 		UI.set_val(_month["Einkommen (netto)"], Money.fmt(inc), UITheme.GREEN)
 		UI.set_val(_month["Fixkosten"], Money.fmt(-fc), UITheme.RED)
 		UI.set_val(_month["Kreditraten"], Money.fmt(-lo), UITheme.RED if lo > 0 else UITheme.TEXT)
 		UI.set_val(_month["Zinsen"], UI.signed_money(it), UITheme.sign_color(float(it)))
 		UI.set_val(_month["Sonstiges"], UI.signed_money(ev), UITheme.sign_color(float(ev)))
-		var net := inc - fc - lo + it + ev
+		var net := inc - fc - lo + it + ev + rent - rc - mo
 		UI.set_val(_month["Überschuss"], UI.signed_money(net), UITheme.sign_color(float(net)))
 	else:
 		for k in _month.keys():

@@ -3,6 +3,7 @@
   "job_title": "Kaufmännische/r Angestellte/r",
   "gross_month": 2400,
   "fixed_costs_month": 1520,
+  "rent_month": 650,
   "start_loan": {"amount": 1000, "rate": 9.9, "months": 24},
   "score": 85,
   "broker": "neo",

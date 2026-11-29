@@ -1,0 +1,28 @@
+{
+  "_note": "Immobilienmarkt Neuland. Preise je m² ergeben sich aus Marktmiete und Bruttorendite; die Rendite steigt mit dem 10-jährigen Staatsanleihezins.",
+  "r10_ref": 3.6,
+  "yield_rate_sensitivity": 0.35,
+  "notary_pct": 2.0,
+  "listings_target": 16,
+  "cities": [
+    {"id": "hafenstadt", "name": "Hafenstadt", "desc": "Großstadt am Meer, knapper Wohnraum", "rent_m2": 15.0, "gross_yield": 4.0,
+     "grest_pct": 5.5, "pop_growth": 0.5, "vacancy": 0.01, "tight": true, "building_share": 0.6},
+    {"id": "bergau", "name": "Bergau", "desc": "Universitätsstadt, viele Studierende", "rent_m2": 13.0, "gross_yield": 4.4,
+     "grest_pct": 3.5, "pop_growth": 0.3, "vacancy": 0.015, "tight": true, "building_share": 0.65},
+    {"id": "neustadt", "name": "Neustadt", "desc": "Mittelstadt mit Industrie", "rent_m2": 10.0, "gross_yield": 5.1,
+     "grest_pct": 5.0, "pop_growth": 0.0, "vacancy": 0.03, "tight": false, "building_share": 0.75},
+    {"id": "altheim", "name": "Altheim", "desc": "Kleinstadt auf dem Land, schrumpfend", "rent_m2": 7.2, "gross_yield": 6.1,
+     "grest_pct": 6.5, "pop_growth": -0.4, "vacancy": 0.06, "tight": false, "building_share": 0.8}
+  ],
+  "types": {
+    "wohnung": {"name": "Eigentumswohnung", "size": [35, 120], "unit_m2": 0, "price_mult": 1.0, "rent_mult": 1.0,
+                "mgmt_unit_eur": 30, "mgmt_pct": 0.0, "turnover": 0.09, "let_speed": 1.0, "weight": 0.6,
+                "makler": [0.0, 1.785, 2.38, 3.57]},
+    "mfh": {"name": "Mehrfamilienhaus", "size": [350, 1100], "unit_m2": 70, "price_mult": 0.82, "rent_mult": 0.95,
+            "mgmt_unit_eur": 25, "mgmt_pct": 0.0, "turnover": 0.09, "let_speed": 1.0, "weight": 0.25,
+            "makler": [0.0, 2.38, 3.57]},
+    "gewerbe": {"name": "Gewerbeimmobilie", "size": [150, 1200], "unit_m2": 400, "price_mult": 0.62, "rent_mult": 1.05,
+                "mgmt_unit_eur": 0, "mgmt_pct": 0.02, "turnover": 0.06, "let_speed": 0.35, "weight": 0.15,
+                "makler": [0.0, 3.57, 5.95]}
+  }
+}

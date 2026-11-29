@@ -22,7 +22,13 @@ var employed := true
 var gross_base := 0.0  ## Monatsbrutto in Euro beim Lohnindex wage_ref
 var wage_ref := 1.0
 var fixed_base := 0.0  ## Fixkosten in Euro beim Preisindex cpi_ref
+var rent_base := 0.0  ## darin enthaltene Kaltmiete der eigenen Wohnung (entfällt bei Eigennutzung)
 var cpi_ref := 1.0
+var gross_year := 0  ## Bruttolohn im laufenden Jahr (Cent) für den Steuerbescheid
+var loss_carry := 0  ## Verlustvortrag Einkommensteuer (Cent)
+var gross_year_last := 0
+var last_assessment: Dictionary = {}
+var re := RealEstatePortfolio.new()
 var alg_months_left := 0
 var alg_amount := 0  ## Arbeitslosengeld je Monat (Cent)
 var basic_income := 563.0
@@ -78,6 +84,7 @@ func setup(w: GameWorld, start: Dictionary, p_name: String, seed_value: int) -> 
 	gross_base = start["gross_month"]
 	wage_ref = w.macro.wage_index
 	fixed_base = start["fixed_costs_month"]
+	rent_base = float(start.get("rent_month", 0.0))
 	cpi_ref = w.macro.cpi
 	score = start["score"]
 	broker_id = start["broker"]
@@ -118,7 +125,15 @@ func net_income_month(w: GameWorld) -> int:
 
 
 func fixed_costs(w: GameWorld) -> int:
-	return Money.c(fixed_base * w.macro.cpi / cpi_ref)
+	var fc := Money.c(fixed_base * w.macro.cpi / cpi_ref)
+	if re.self_used() != null:
+		fc -= rent_saving(w)
+	return fc
+
+
+## Kaltmiete, die bei Eigennutzung einer eigenen Wohnung wegfällt (Cent)
+func rent_saving(w: GameWorld) -> int:
+	return Money.c(rent_base * w.macro.cpi / cpi_ref)
 
 
 func dispo_limit(w: GameWorld) -> int:
@@ -174,7 +189,7 @@ func depot_value(w: GameWorld) -> int:
 
 func net_worth(w: GameWorld) -> int:
 	return giro + tagesgeld + depot_value(w) - loan_balance() - margin_debt \
-			+ short_collateral() - short_value(w)
+			+ short_collateral() - short_value(w) + re.value(w) - re.debt()
 
 
 func tagesgeld_rate(w: GameWorld) -> float:
@@ -208,6 +223,8 @@ func _has_called_loan() -> bool:
 func handle_action(w: GameWorld, type: String, p: Dictionary) -> Dictionary:
 	if insolvent:
 		return _fail("Privatinsolvenz – keine Aktionen mehr möglich.")
+	if type.begins_with("re_"):
+		return re.handle(w, self, type, p)
 	match type:
 		"order":
 			return place_order(w, str(p["ticker"]), str(p["side"]), int(p["shares"]), str(p["kind"]),
@@ -248,7 +265,8 @@ static func _fail(msg: String) -> Dictionary:
 # ================================================================ Monatsablauf
 
 func _reset_month() -> void:
-	_month = {"income": 0, "fixed": 0, "loans": 0, "interest": 0, "events": 0, "tax": 0}
+	_month = {"income": 0, "fixed": 0, "loans": 0, "interest": 0, "events": 0, "tax": 0,
+			"rent": 0, "re_costs": 0, "mortgage": 0}
 
 
 func month_end(w: GameWorld) -> void:
@@ -257,6 +275,8 @@ func month_end(w: GameWorld) -> void:
 	# Einkommen
 	var inc := net_income_month(w)
 	giro += inc
+	if employed:
+		gross_year += Money.c(gross_month(w))
 	_month["income"] = int(_month["income"]) + inc
 	if not employed and alg_months_left > 0:
 		alg_months_left -= 1
@@ -281,6 +301,7 @@ func month_end(w: GameWorld) -> void:
 		_month["interest"] = int(_month["interest"]) - di
 	_margin_month(w)
 	_loans_month(w)
+	re.month_end(w, self)
 	_life_events(w)
 	_job_market(w)
 	_check_solvency(w)
@@ -296,7 +317,7 @@ func year_end(w: GameWorld) -> void:
 	w.post_news("spieler", "Jahressteuerbescheinigung %d: Kursgewinne %s, Dividenden %s, Zinsen %s, Steuer gezahlt %s." % [
 		w.calendar.year - 1, Money.fmt(realized_year), Money.fmt(dividends_year),
 		Money.fmt(interest_year), Money.fmt(tax_year)])
-	_private_tax_year_end(w)
+	_income_tax_year_end(w)
 	allowance_used = 0
 	tax_year = 0
 	realized_year = 0
@@ -336,8 +357,9 @@ func loan_offer(w: GameWorld, amount: int, months: int) -> Dictionary:
 	if _has_called_loan():
 		res["msg"] = "Abgelehnt: Ein gekündigter Kredit ist noch offen."
 		return res
-	var free := net_income_month(w) - fixed_costs(w) - loan_payments()
-	var max_service := roundi(net_income_month(w) * float(w.country.banking["max_debt_service_ratio"]))
+	var rents := roundi(re.rents_month() * RealEstatePortfolio.BANK_RENT_SHARE)
+	var free := net_income_month(w) + rents - fixed_costs(w) - loan_payments() - re.payments()
+	var max_service := roundi((net_income_month(w) + rents) * float(w.country.banking["max_debt_service_ratio"]))
 	if not employed:
 		res["msg"] = "Abgelehnt: Ohne regelmäßiges Einkommen vergibt die Bank keinen Kredit."
 		return res
@@ -372,6 +394,16 @@ func _open_loan(w: GameWorld, amount: int, rate: float, months: int, label: Stri
 	})
 	next_loan_id += 1
 	giro += amount
+
+
+## Sofort fällige Forderung (z. B. Restschuld nach Zwangsversteigerung) als gekündigter Kredit
+func add_called_debt(w: GameWorld, amount: int, label: String) -> void:
+	loans.append({
+		"id": next_loan_id, "label": label, "principal": amount, "balance": amount,
+		"rate": w.macro.policy_rate + 5.0, "months": 1, "months_left": 0, "payment": 0,
+		"arrears": 0, "missed": 2, "status": "gekündigt", "start_day": w.calendar.day_index, "called_months": 0,
+	})
+	next_loan_id += 1
 
 
 func _loans_month(w: GameWorld) -> void:
@@ -576,6 +608,8 @@ func _update_score(w: GameWorld) -> void:
 	for l in loans:
 		if int(l["arrears"]) > 0 or str(l["status"]) != "laufend":
 			on_time = false
+	if re.arrears() > 0:
+		on_time = false
 	if on_time:
 		score = minf(99.0, score + 0.15)
 	if giro < 0 and dispo_limit(w) > 0 and -giro > roundi(dispo_limit(w) * 0.8):
@@ -585,7 +619,7 @@ func _update_score(w: GameWorld) -> void:
 ## Zahlungsunfähigkeit: nach 3 Monaten Rückstand Pfändung, ohne Vermögen Privatinsolvenz
 func _check_solvency(w: GameWorld) -> void:
 	var limit := -dispo_limit(w)
-	var shortfall := maxi(0, limit - giro)
+	var shortfall := maxi(0, limit - giro) + re.arrears()
 	for l in loans:
 		shortfall += int(l["arrears"])
 		if str(l["status"]) == "gekündigt":
@@ -1408,30 +1442,63 @@ func _tax_on_income(w: GameWorld, amount: int) -> int:
 	return tax
 
 
-## Jahressteuer auf private Veräußerungsgeschäfte (Krypto, physisches Gold) mit persönlichem Steuersatz
-func _private_tax_year_end(w: GameWorld) -> void:
+## Steuerpflichtige private Veräußerungsgewinne des Jahres nach Verlustverrechnung und Freigrenze
+func _private_taxable(w: GameWorld) -> int:
 	var g := private_gains_year
 	private_gains_year = 0
 	if g < 0:
 		pot_private += -g
-		return
+		return 0
 	var use := mini(g, pot_private)
 	pot_private -= use
 	g -= use
 	if g <= 0:
-		return
+		return 0
 	if g < Money.c(PRIVATE_FREIGRENZE):
 		w.post_news("spieler", "Private Veräußerungsgewinne von %s liegen unter der Freigrenze von 1.000 € – steuerfrei." % Money.fmt(g))
+		return 0
+	return g
+
+
+## Einkommensteuerbescheid: Lohn (schon versteuert) plus Vermietung und private Veräußerungen.
+## Die Mehr- oder Mindersteuer gegenüber dem Lohnsteuerabzug wird nachgezahlt bzw. erstattet.
+func _income_tax_year_end(w: GameWorld) -> void:
+	var priv := _private_taxable(w)
+	var had_re := not re.properties.is_empty() or re.vv_result(re.vv) != 0
+	var vv := re.close_tax_year()
+	gross_year_last = gross_year
+	var gy := gross_year
+	gross_year = 0
+	if priv == 0 and vv == 0 and not had_re:
 		return
-	var zve := w.country.zve_from_gross(gross_month(w)) if employed else 0.0
-	var gain_eur := Money.eur(g)
-	var t0 := w.country.income_tax_year(zve)
-	var t1 := w.country.income_tax_year(zve + gain_eur)
-	var tax := Money.c((t1 - t0) + (w.country.soli_on_income_tax(t1) - w.country.soli_on_income_tax(t0)))
+	var zve0 := w.country.zve_from_gross(Money.eur(gy) / 12.0) if gy > 0 else 0.0
+	var other := Money.eur(priv + vv - loss_carry)
+	var zve1 := zve0 + other
+	loss_carry = 0
+	if zve1 < 0.0:
+		loss_carry = Money.c(-zve1)
+		zve1 = 0.0
+	var c := w.country
+	var t0 := c.income_tax_year(zve0)
+	var t1 := c.income_tax_year(zve1)
+	var tax := Money.c((t1 - t0) + (c.soli_on_income_tax(t1) - c.soli_on_income_tax(t0)))
 	giro -= tax
-	tax_total += tax
-	w.post_news("spieler", "Steuerbescheid: Auf private Veräußerungsgewinne von %s (Krypto/Gold unter 1 Jahr) zahlst du %s Einkommensteuer." % [
-			Money.fmt(g), Money.fmt(tax)], {"pause": true})
+	if tax > 0:
+		tax_total += tax
+	last_assessment = {"year": w.calendar.year - 1, "zve_salary": Money.c(zve0), "vv": vv, "private": priv,
+			"carry": loss_carry, "tax": tax}
+	var parts: Array[String] = []
+	if vv != 0:
+		parts.append("Vermietung %s" % Money.fmt(vv))
+	if priv != 0:
+		parts.append("private Veräußerungen %s" % Money.fmt(priv))
+	var what := ", ".join(parts) if not parts.is_empty() else "keine weiteren Einkünfte"
+	if tax > 0:
+		w.post_news("spieler", "Einkommensteuerbescheid %d (%s): Nachzahlung %s." % [w.calendar.year - 1, what, Money.fmt(tax)], {"pause": true})
+	elif tax < 0:
+		w.post_news("spieler", "Einkommensteuerbescheid %d (%s): Erstattung %s." % [w.calendar.year - 1, what, Money.fmt(-tax)], {"pause": true})
+	if loss_carry > 0:
+		w.post_news("spieler", "Verlustvortrag ins nächste Jahr: %s." % Money.fmt(loss_carry))
 
 
 func _log(w: GameWorld, kind: String, ticker: String, shares: int, price: float, fee: int,
