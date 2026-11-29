@@ -1,0 +1,9 @@
+{
+  "strategies": {
+    "kostenfuehrer": {"name": "Kostenführer",     "price_factor": 0.93, "quality": 42, "brand": 42, "efficiency": 0.93, "marketing_mult": 0.8, "rnd_mult": 0.7, "payout": 0.50, "expansion": 1.0, "leverage": 0.40},
+    "qualitaet":     {"name": "Qualitätsführer",  "price_factor": 1.08, "quality": 64, "brand": 58, "efficiency": 1.04, "marketing_mult": 1.1, "rnd_mult": 1.4, "payout": 0.45, "expansion": 1.0, "leverage": 0.35},
+    "nische":        {"name": "Nischenanbieter",  "price_factor": 1.15, "quality": 66, "brand": 60, "efficiency": 1.06, "marketing_mult": 1.2, "rnd_mult": 1.2, "payout": 0.40, "expansion": 0.7, "leverage": 0.30},
+    "expansiv":      {"name": "Expansionist",     "price_factor": 0.97, "quality": 50, "brand": 50, "efficiency": 1.00, "marketing_mult": 1.3, "rnd_mult": 1.0, "payout": 0.25, "expansion": 1.6, "leverage": 0.60},
+    "konservativ":   {"name": "Dividendenzahler", "price_factor": 1.00, "quality": 50, "brand": 52, "efficiency": 1.00, "marketing_mult": 0.9, "rnd_mult": 0.9, "payout": 0.70, "expansion": 0.6, "leverage": 0.20}
+  }
+}

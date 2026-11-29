@@ -1,0 +1,49 @@
+{
+  "name": "Neuland",
+  "currency": "EUR",
+  "start_year": 2027,
+  "central_bank": {
+    "name": "Neuländische Zentralbank",
+    "r_star": 0.5,
+    "inflation_target": 2.0,
+    "meeting_interval_days": 42,
+    "step": 0.25,
+    "floor": 0.0,
+    "start_rate": 2.5
+  },
+  "macro": {
+    "trend_growth": 1.3,
+    "nairu": 5.5,
+    "productivity_growth": 1.0,
+    "start_inflation": 2.0,
+    "start_unemployment": 5.5
+  },
+  "taxes": {
+    "corporate_rate": 15.0,
+    "soli_rate": 5.5,
+    "trade_tax_rate": 14.0,
+    "loss_carryforward_full_eur": 1000000,
+    "loss_carryforward_share": 0.6,
+    "capital_gains_rate": 25.0,
+    "saver_allowance_eur": 1000
+  },
+  "income_tax": {
+    "_note": "Einkommensteuertarif nach Vorbild §32a EStG (Tarif 2025), Grundtabelle",
+    "basic_allowance": 12096, "zone2_end": 17443, "zone3_end": 68480, "zone4_end": 277825,
+    "a2": 932.30, "b2": 1400.0, "a3": 176.64, "b3": 2397.0, "c3": 1015.13,
+    "r4": 0.42, "d4": 10911.92, "r5": 0.45, "d5": 19246.67,
+    "soli_exemption_tax": 19950,
+    "werbungskosten": 1230, "sonderausgaben": 36
+  },
+  "social_security": {
+    "_note": "Arbeitnehmeranteil RV/KV/PV/AV zusammen, Beitragsbemessungsgrenze vereinfacht einheitlich",
+    "employee_rate": 0.21, "ceiling_month": 8050, "vorsorge_share": 0.85
+  },
+  "banking": {
+    "dispo_rate_add": 9.0, "consumer_base_add": 4.0, "consumer_risk_per_point": 0.2,
+    "tagesgeld_discount": 0.75, "dunning_fee_eur": 5.0, "early_repayment_fee": 0.01,
+    "early_repayment_fee_short": 0.005, "max_debt_service_ratio": 0.4
+  },
+  "holidays_fixed": ["01-01", "05-01", "10-03", "12-24", "12-25", "12-26", "12-31"],
+  "holidays_easter_offsets": [-2, 1]
+}

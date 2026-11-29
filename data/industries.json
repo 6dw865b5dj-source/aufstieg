@@ -1,0 +1,64 @@
+{
+  "industries": [
+    {
+      "id": "lebensmittel", "name": "Lebensmittel", "unit": "Warenkorb",
+      "base_price": 25.0, "market_revenue_eur": 40000000000,
+      "income_elasticity": 0.4, "cyclicality": 0.4, "price_elasticity": 0.3,
+      "weights": {"quality": 0.6, "brand": 1.0, "price": 3.5},
+      "season": [0.97, 0.94, 1.0, 1.0, 1.0, 0.98, 0.99, 0.99, 0.98, 1.0, 1.02, 1.13],
+      "costs": {"material": 0.64, "personnel": 0.14, "overhead": 0.10, "marketing": 0.03, "rnd": 0.005},
+      "capital_intensity": 0.35, "beta": 0.6, "idio_vol": 0.18,
+      "commodity": "agrar", "commodity_weight": 0.55, "inventory_months": 0.5,
+      "revenue_per_employee": 220000,
+      "entrants": [["Frischepunkt AG", "FRP"], ["Korbmann Handel", "KRB"], ["Landmarkt Gruppe", "LMG"], ["Vollkorn & Söhne", "VKS"], ["Erntedank AG", "ERD"], ["Speisekammer AG", "SPK"]]
+    },
+    {
+      "id": "elektronik", "name": "Elektronik", "unit": "Gerät",
+      "base_price": 400.0, "market_revenue_eur": 25000000000,
+      "income_elasticity": 1.5, "cyclicality": 2.5, "price_elasticity": 1.0,
+      "weights": {"quality": 2.0, "brand": 1.0, "price": 2.5},
+      "season": [0.85, 0.8, 0.9, 0.9, 0.9, 0.9, 0.95, 0.95, 1.0, 1.05, 1.25, 1.6],
+      "costs": {"material": 0.50, "personnel": 0.15, "overhead": 0.08, "marketing": 0.05, "rnd": 0.08},
+      "capital_intensity": 0.5, "beta": 1.3, "idio_vol": 0.30,
+      "commodity": "metalle", "commodity_weight": 0.4, "inventory_months": 1.0,
+      "revenue_per_employee": 350000,
+      "entrants": [["Quantelia AG", "QNT"], ["Schaltkreis Werke", "SKW"], ["Novatron", "NVT"], ["Funkenflug AG", "FKF"], ["Ampera Digital", "AMP"], ["Sigmatik AG", "SGM"]]
+    },
+    {
+      "id": "bekleidung", "name": "Bekleidung", "unit": "Teil",
+      "base_price": 40.0, "market_revenue_eur": 15000000000,
+      "income_elasticity": 1.0, "cyclicality": 1.8, "price_elasticity": 0.8,
+      "weights": {"quality": 0.8, "brand": 2.0, "price": 2.2},
+      "season": [0.8, 0.75, 1.0, 1.05, 1.05, 1.0, 0.95, 0.9, 1.05, 1.05, 1.1, 1.3],
+      "costs": {"material": 0.40, "personnel": 0.20, "overhead": 0.18, "marketing": 0.10, "rnd": 0.01},
+      "capital_intensity": 0.3, "beta": 1.0, "idio_vol": 0.26,
+      "commodity": "fasern", "commodity_weight": 0.4, "inventory_months": 1.5,
+      "revenue_per_employee": 160000,
+      "entrants": [["Zwirnwerk AG", "ZWW"], ["Kragenmeister", "KGM"], ["Seidenpfad Mode", "SDP"], ["Knopf & Kante", "KNK"], ["Laufsteg AG", "LST"], ["Webstuhl Gruppe", "WSG"]]
+    },
+    {
+      "id": "automobil", "name": "Automobil", "unit": "Fahrzeug",
+      "base_price": 32000.0, "market_revenue_eur": 50000000000,
+      "income_elasticity": 1.6, "cyclicality": 4.0, "price_elasticity": 1.2,
+      "weights": {"quality": 1.5, "brand": 1.5, "price": 2.8},
+      "season": [0.8, 0.9, 1.15, 1.05, 1.0, 1.05, 0.95, 0.8, 1.05, 1.05, 1.05, 1.15],
+      "costs": {"material": 0.58, "personnel": 0.15, "overhead": 0.05, "marketing": 0.025, "rnd": 0.05},
+      "capital_intensity": 0.7, "beta": 1.35, "idio_vol": 0.27,
+      "commodity": "metalle", "commodity_weight": 0.5, "inventory_months": 1.0,
+      "revenue_per_employee": 450000,
+      "entrants": [["Velotra Motors", "VLT"], ["Achsenwerk AG", "ACW"], ["Kardan Automobile", "KRD"], ["Elektra Mobil", "ELM"], ["Drehmoment AG", "DRM"], ["Karosseria", "KRS"]]
+    },
+    {
+      "id": "energie", "name": "Energie", "unit": "MWh",
+      "base_price": 180.0, "market_revenue_eur": 30000000000,
+      "income_elasticity": 0.5, "cyclicality": 0.8, "price_elasticity": 0.2,
+      "weights": {"quality": 0.3, "brand": 0.6, "price": 4.5},
+      "season": [1.25, 1.15, 1.05, 0.95, 0.85, 0.8, 0.85, 0.85, 0.9, 1.0, 1.1, 1.25],
+      "costs": {"material": 0.62, "personnel": 0.06, "overhead": 0.08, "marketing": 0.01, "rnd": 0.01},
+      "capital_intensity": 1.2, "beta": 0.75, "idio_vol": 0.17,
+      "commodity": "oel_gas", "commodity_weight": 0.85, "inventory_months": 0.1,
+      "revenue_per_employee": 900000,
+      "entrants": [["Lichtfeld Energie", "LFE"], ["Brisenkraft AG", "BRK"], ["Thermis Versorgung", "THV"], ["Kraftquell AG", "KQL"], ["Sonnenhang Strom", "SHS"], ["Turbina AG", "TRB"]]
+    }
+  ]
+}

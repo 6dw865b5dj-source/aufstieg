@@ -1,0 +1,8 @@
+{
+  "commodities": [
+    {"id": "agrar",   "name": "Agrarrohstoffe", "vol": 0.18, "cyc": 0.3, "jump": 0.010, "inflation_pass": 0.5},
+    {"id": "metalle", "name": "Industriemetalle", "vol": 0.25, "cyc": 1.0, "jump": 0.008, "inflation_pass": 0.0},
+    {"id": "fasern",  "name": "Textilfasern", "vol": 0.20, "cyc": 0.4, "jump": 0.008, "inflation_pass": 0.0},
+    {"id": "oel_gas", "name": "Öl und Gas", "vol": 0.35, "cyc": 0.8, "jump": 0.015, "inflation_pass": 3.0}
+  ]
+}

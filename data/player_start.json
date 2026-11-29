@@ -1,0 +1,13 @@
+{
+  "age": 22,
+  "job_title": "Kaufmännische/r Angestellte/r",
+  "gross_month": 2400,
+  "fixed_costs_month": 1520,
+  "start_loan": {"amount": 1000, "rate": 9.9, "months": 24},
+  "score": 85,
+  "broker": "neo",
+  "dispo_factor": 1.0,
+  "unemployment_benefit_share": 0.6,
+  "unemployment_benefit_months": 12,
+  "basic_income_month": 563
+}

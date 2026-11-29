@@ -1,0 +1,13 @@
+# Godot 4: Zwischenspeicher des Editors/Imports
+.godot/
+
+# Exporte
+/build/
+/export/
+*.exe
+*.pck
+
+# Betriebssystem
+Thumbs.db
+desktop.ini
+.DS_Store

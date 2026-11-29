@@ -1,0 +1,33 @@
+{
+  "companies": [
+    {"name": "Marktfrisch AG",      "ticker": "MKF", "industry": "lebensmittel", "share": 0.32, "strategy": "kostenfuehrer", "mgmt": 0.60},
+    {"name": "Grünhof Handel",      "ticker": "GRH", "industry": "lebensmittel", "share": 0.24, "strategy": "qualitaet",     "mgmt": 0.70},
+    {"name": "Brotzeit Gruppe",     "ticker": "BRZ", "industry": "lebensmittel", "share": 0.19, "strategy": "konservativ",   "mgmt": 0.55},
+    {"name": "Nordkorn AG",         "ticker": "NKO", "industry": "lebensmittel", "share": 0.15, "strategy": "expansiv",      "mgmt": 0.50},
+    {"name": "Feldmann Feinkost",   "ticker": "FFK", "industry": "lebensmittel", "share": 0.10, "strategy": "nische",        "mgmt": 0.65},
+
+    {"name": "Voltaris AG",         "ticker": "VOL", "industry": "elektronik",   "share": 0.30, "strategy": "qualitaet",     "mgmt": 0.75},
+    {"name": "Pixelwerk",           "ticker": "PXW", "industry": "elektronik",   "share": 0.24, "strategy": "expansiv",      "mgmt": 0.55},
+    {"name": "Ostwind Elektronik",  "ticker": "OWE", "industry": "elektronik",   "share": 0.20, "strategy": "kostenfuehrer", "mgmt": 0.50},
+    {"name": "Lumen Systems",       "ticker": "LUM", "industry": "elektronik",   "share": 0.15, "strategy": "nische",        "mgmt": 0.70},
+    {"name": "Kernbach Technik",    "ticker": "KBT", "industry": "elektronik",   "share": 0.11, "strategy": "konservativ",   "mgmt": 0.45},
+
+    {"name": "Fadenreich AG",       "ticker": "FDR", "industry": "bekleidung",   "share": 0.30, "strategy": "kostenfuehrer", "mgmt": 0.55},
+    {"name": "Moda Velluto",        "ticker": "MVE", "industry": "bekleidung",   "share": 0.22, "strategy": "nische",        "mgmt": 0.70},
+    {"name": "Wollhaus Gruppe",     "ticker": "WHG", "industry": "bekleidung",   "share": 0.20, "strategy": "konservativ",   "mgmt": 0.50},
+    {"name": "Stoffwechsel AG",     "ticker": "STW", "industry": "bekleidung",   "share": 0.16, "strategy": "expansiv",      "mgmt": 0.60},
+    {"name": "Nahtlos Mode",        "ticker": "NLM", "industry": "bekleidung",   "share": 0.12, "strategy": "qualitaet",     "mgmt": 0.45},
+
+    {"name": "Brennwerk Automobil", "ticker": "BRW", "industry": "automobil",    "share": 0.31, "strategy": "qualitaet",     "mgmt": 0.70},
+    {"name": "Fahrlund AG",         "ticker": "FHL", "industry": "automobil",    "share": 0.26, "strategy": "konservativ",   "mgmt": 0.60},
+    {"name": "Kolbenhof Motoren",   "ticker": "KHM", "industry": "automobil",    "share": 0.19, "strategy": "kostenfuehrer", "mgmt": 0.50},
+    {"name": "Strada Mobil",        "ticker": "STM", "industry": "automobil",    "share": 0.14, "strategy": "expansiv",      "mgmt": 0.55},
+    {"name": "Aurion Fahrzeugbau",  "ticker": "AUR", "industry": "automobil",    "share": 0.10, "strategy": "nische",        "mgmt": 0.65},
+
+    {"name": "Netzkraft AG",        "ticker": "NZK", "industry": "energie",      "share": 0.33, "strategy": "konservativ",   "mgmt": 0.65},
+    {"name": "Solaris Versorgung",  "ticker": "SOV", "industry": "energie",      "share": 0.24, "strategy": "expansiv",      "mgmt": 0.60},
+    {"name": "Talstrom AG",         "ticker": "TLS", "industry": "energie",      "share": 0.18, "strategy": "kostenfuehrer", "mgmt": 0.50},
+    {"name": "Gaswerke Hollmann",   "ticker": "GWH", "industry": "energie",      "share": 0.15, "strategy": "konservativ",   "mgmt": 0.45},
+    {"name": "Windfeld Energie",    "ticker": "WFE", "industry": "energie",      "share": 0.10, "strategy": "nische",        "mgmt": 0.60}
+  ]
+}
