@@ -399,6 +399,7 @@ aufstieg/
 │  ├─ exchange.gd      # Börse, Kursbildung, Orders
 │  ├─ instruments/     # Anleihen, ETFs, Rohstoffe, Krypto, Optionen
 │  ├─ real_estate_market.gd, property.gd, re_portfolio.gd  # Immobilienmarkt, Objekte, Bestand des Spielers
+│  ├─ enterprise.gd, business.gd  # Einzelunternehmen und Betriebe (Ebene 2)
 │  ├─ player.gd        # Spieler, Konten, Depot
 │  ├─ bank.gd          # Kredite, Bonität
 │  ├─ tax.gd           # Steuerberechnung
@@ -433,6 +434,7 @@ aufstieg/
 | Monopol | erfahrene Spieler nach 25–40 Spieljahren |
 | Immobilienpreise | ≈ Inflation + 1 % p. a., Rückgänge 10–20 % bei Zinsanstieg, selten Blasen |
 | Vermietete Wohnung mit Kredit | Eigenkapitalrendite ≈ 4–6 % p. a. vor Steuern, selten negativ |
+| Kleingewerbe (Inhaber in Vollzeit) | ab Jahr 3 ≈ 25–55 T€ Gewinn p. a. vor Steuern, schlechte Standorte im Minus, Jahr 1 mit Anlaufverlusten |
 
 ---
 
@@ -444,7 +446,7 @@ aufstieg/
 | **M2 Spielbar Ebene 1** ✅ | Spieler, Bank, Kredit, Bonität, Broker, Orders, Steuern, Basis-UI (Dashboard, Kursliste, Chart, Firmenprofil, Depot), Speichern | Erstes spielbares Spiel |
 | **M3 Tiefe Börse** ✅ | Anleihen, ETFs, Rohstoffe/Gold, Krypto, Optionen, Margin, Leerverkauf, Kapitalmaßnahmen, Analysten, News-System | Langzeitmotivation Ebene 1 |
 | **M3b Immobilien** ✅ | Immobilienmarkt, Kauf, Finanzierung mit Zinsbindung, Vermietung, Steuern | Zweiter Aufstiegsweg |
-| **M4 Ebene 2** | Gewerbe, kleines Geschäft, Personal, ESt/GewSt/USt | Unternehmer-Pfad |
+| **M4 Ebene 2** ✅ | Gewerbe, kleines Geschäft, Personal, ESt/GewSt/USt | Unternehmer-Pfad |
 | **M5 Ebene 3** | GmbH/AG, Fabriken, Lieferkette, F&E, Marketing, IPO, Holding | Volles Unternehmensspiel |
 | **M6 Ebene 4** | Meldeschwellen, Übernahmeangebote, Abwehr, Rivalen-KI, Kartellamt | Endgame, Siegbedingung |
 | **M7 Feinschliff** | Balancing, Tutorial, Szenarien, Grafik, Sound | Release-Kandidat |
@@ -537,6 +539,26 @@ Neuer Bildschirm „Immobilien“: Märkte, Bauzinsen, Preisverlauf je Stadt, An
 Balancing (`tests/test_realestate.gd -- --market-only`, 6 Welten × 40 Jahre): Preise +3,1 % p. a., Mieten +3,1 %, Schwankung 4,4 % p. a., größter Rückgang Ø −11 % (schlimmster −17 %), Korrelation Zinsänderung/Preisänderung −0,31. Musterinvestition (`tests/re_balance.gd`: vermietete Wohnung, 20 % + Nebenkosten Eigenkapital, 10 Jahre): Eigenkapitalrendite vor Steuern 4,5–5,5 % p. a. je Stadt, in allen 32 Läufen positiv. Börsen-Balancing unverändert (eigener Zufallsgenerator). Tests: 45 Immobilienprüfungen. SAVE_VERSION 4.
 
 Vereinfachungen: keine Grundsteuer (umlegbar), kein gewerblicher Grundstückshandel (3-Objekt-Grenze), kein Eigenbedarf (Einzug nur in leere Wohnung), Gewerbeimmobilien noch nicht als Firmenstandort nutzbar (kommt mit Ebene 3).
+
+### 14.5 Stand M4 Ebene 2 – Kleingewerbe (29.11.2026)
+Neuer Bildschirm „Gewerbe“: Gründung mit Businessplan und Ideenvergleich, Geschäftskonto, Steuern, Betriebe mit Steuerung und Personal.
+
+| Bereich | Umgesetzt |
+|---|---|
+| Geschäftsideen | Kiosk, Onlineshop, Foodtruck, Reparaturservice, Café – je mit Einrichtung (AfA), Warenbestand, Erlaubnis, Miete, Öffnungszeiten, Personalbedarf, Bon, Wareneinsatz, Umsatzsteuersatz, Preiselastizität, Konjunktur- und Saisonverlauf, Marketingwirkung und typischen Ereignissen |
+| Standort | 4 Städte mit Laufkundschaft, Mietniveau und Gewerbesteuer-Hebesatz (350–470 %); der Onlineshop verkauft landesweit |
+| Nachfrage | Basis × Stadt × Saison × Konjunktur × Preis^−Elastizität × Qualität × Ruf × Marketing × Wettbewerb × Öffnungszeit-Abdeckung; bedient wird höchstens die Kapazität (Arbeitsstunden × Kunden je Stunde × Eignung). Ruf baut sich in ca. einem Jahr auf und leidet unter Wartezeiten, hohen Preisen und Schließungen |
+| Inhaber | Mit Job nebenberuflich 40 Std./Monat, ohne Job 200 Std./Monat in einem Betrieb seiner Wahl. Selbstständige suchen keinen Job |
+| Personal | Minijob (633 €-Grenze, 31 % Pauschalabgaben), Teilzeit, Vollzeit (22,5 % Arbeitgeberanteil), Mindestlohn 14,60 € mit Lohnindex, Fachkräfte +35 %, Aufschlag bei knappem Arbeitsmarkt; Kündigungen der Kräfte (häufiger bei Vollbeschäftigung), automatische Nachbesetzung (abschaltbar), Anzeige- und Einarbeitungskosten, eigene Kündigung mit einem Monatslohn |
+| Steuerung | Preisniveau 70–150 %, Marketingbudget, Modernisierung (Ausstattung altert), Mitarbeit des Inhabers, Verkauf (3 × Gewinn nach Unternehmerlohn + 70 % Buchwert, ab 6 Monaten) oder Schließung |
+| Finanzen | Geschäftskonto mit Kontokorrent (halber Monatsumsatz, Leitzins + 7 %); Fehlbeträge darüber gleicht das Girokonto aus (persönliche Haftung). Einlage, Entnahme, Dauerauftrag. Gründerkredit der Förderbank: bis 125.000 €, höchstens 90 % des Bedarfs, Leitzins + 2,5 %, 2 Jahre tilgungsfrei, 8 Jahre Annuität, Businessplan muss die Rate mit 20 % Puffer tragen |
+| Businessplan | Investitionsbedarf (Einrichtung, Ware, Gebühren, 3 Monate Anlaufreserve), Personalvorschlag, Prognose Jahr 1 und 3 mit Rufaufbau, Kleinunternehmergrenze und Alterung |
+| Steuern | EÜR (Ware und Gebühren sofort, Einrichtung über AfA); Umsatzsteuer 19 %/7 % mit Vorsteuer und Quartals-Voranmeldung, Kleinunternehmerregelung (Vorjahr ≤ 25.000 €, laufendes Jahr ≤ 100.000 €, im Gründungsjahr 25.000 €); Gewerbesteuer (Freibetrag 24.500 €, Messzahl 3,5 %, Hebesatz nach Umsatz zerlegt); Einkommensteuer mit Lohn, Vermietung und Veräußerungen, Anrechnung 4 × Messbetrag (§ 35), Verluste mindern die Lohnsteuer, Vorauszahlungen je Quartal ab 400 € Jahressteuer |
+| Soziales | Ohne Job: eigene Kranken- und Pflegeversicherung (20,5 % des Gewinns, Mindest- und Höchstbemessung). Gründungszuschuss aus dem Arbeitslosengeld (6 Monate ALG + 300 €). Grundsicherung nur noch bei Bedürftigkeit (Vermögen unter 15.000 €, kein Gewerbe) |
+
+Balancing (`tests/biz_balance.gd`, je Idee und Stadt 4 Welten × 5 Jahre, Personal laut Plan): Inhaber in Vollzeit ab Jahr 3 ≈ 26–60 T€ Gewinn p. a. (Kiosk 14–38, Onlineshop 26–30, Foodtruck 18–46, Reparatur 49–60, Café −5–34 T€), Jahr 1 mit Anlaufverlusten. Nebenberuflich lohnt sich vor allem der Onlineshop (13–16 T€), Kiosk und Reparatur verlieren mit voller Personalbesetzung Geld. Tests: 57 Gewerbeprüfungen. SAVE_VERSION 5.
+
+Vereinfachungen: ein Produkt je Betrieb, keine Lagerhaltung (Einkauf = Wareneinsatz), keine Gewerbesteuer-Vorauszahlungen und Hinzurechnungen, kein Midijob, keine Rentenversicherung für Selbstständige, Betriebe noch nicht mit den Branchenmärkten der KI-Firmen verbunden (kommt mit Ebene 3).
 
 
 ---

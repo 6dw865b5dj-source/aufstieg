@@ -5,7 +5,7 @@ extends BaseScreen
 const TX_NAMES := {"kauf": "Kauf", "verkauf": "Verkauf", "dividende": "Dividende", "kredit": "Kredit",
 		"tilgung": "Sondertilgung", "ausbuchung": "Ausbuchung", "kupon": "Zinszahlung", "ausschuettung": "Ausschüttung",
 		"rueckzahlung": "Rückzahlung", "faelligkeit": "Fälligkeit", "leerverkauf": "Leerverkauf", "eindeckung": "Eindeckung",
-		"kompensation": "Dividendenausgleich", "bezugsrechte": "Bezugsrechte", "verlust": "Verlust", "immobilie": "Immobilie"}
+		"kompensation": "Dividendenausgleich", "bezugsrechte": "Bezugsrechte", "verlust": "Verlust", "immobilie": "Immobilie", "gewerbe": "Gewerbe"}
 
 var _sub: Label
 var _pos: Tree

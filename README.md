@@ -6,6 +6,7 @@ Realistische Wirtschaftssimulation in Godot 4. Spieldesign siehe [DESIGN.md](DES
 - **M1 Kernsimulation** ✅ Makroökonomie, 5 Branchen, 25 KI-Firmen mit Buchhaltung, Börse mit agentenbasierter Kursbildung
 - **M2 Ebene 1 spielbar** ✅ Spielfigur mit Job, Startkredit, Girokonto/Dispo, Tagesgeld, Ratenkrediten, Bonität, Depot mit Orders, Abgeltungssteuer, Lebensereignissen, Oberfläche, Speichern/Laden
 - **M3 Tiefe Börse** ✅ ETFs, Anleihen, Rohstoffe/Gold, Krypto, Optionsscheine, Wertpapierkredit, Leerverkauf, Splits, Rückkäufe, Kapitalerhöhungen, Analysten
+- **M4 Kleingewerbe** ✅ Kiosk, Onlineshop, Foodtruck, Reparaturservice, Café: Businessplan, Gründerkredit, Personal, Preis und Marketing, Geschäftskonto mit Haftung, EÜR, Umsatzsteuer mit Kleinunternehmerregelung, Gewerbesteuer, Einkommensteuer mit Vorauszahlungen
 - **M3b Immobilien** ✅ 4 Städte, Wohnungen/Mehrfamilienhäuser/Gewerbe, Kaufnebenkosten, Baufinanzierung mit Zinsbindung, Vermietung mit Mietspiegel, Sanierung, Eigenheim, AfA und Einkommensteuerbescheid, Verkauf mit 10-Jahres-Frist
 
 ## Spielen
@@ -20,7 +21,7 @@ Steuerung: Leertaste = Pause/Weiter, Tasten 1–6 = Tempo (Pause, ¼, ½, 1, 5, 
 | Ordner | Inhalt |
 |---|---|
 | `sim/` | Reine Simulationslogik (keine Nodes), Einstieg `game_world.gd` |
-| `data/` | Land, Steuern, Rohstoffe, Branchen, Strategien, Startfirmen, Spielerstart, Broker, Lebensereignisse, Wertpapiere, Immobilienmarkt (JSON) |
+| `data/` | Land, Steuern, Rohstoffe, Branchen, Strategien, Startfirmen, Spielerstart, Broker, Lebensereignisse, Wertpapiere, Immobilienmarkt, Geschäftsideen (JSON) |
 | `ui/` | Oberfläche: `game_ui.gd` (Rahmen, Zeitsteuerung), `screens/` (Bildschirme), `line_chart.gd` |
 | `tests/` | Headless-Läufe und Prüfungen |
 
@@ -36,6 +37,7 @@ Steuerung: Leertaste = Pause/Weiter, Tasten 1–6 = Tempo (Pause, ¼, ½, 1, 5, 
 | `save_game.gd` | Speichern per Wiederholung (Seed + Spieleraktionen) |
 | `instrument.gd`, `markets.gd`, `instruments/` | Gemeinsame Wertpapier-Basis; ETFs, Anleihen, Rohstoff-ETCs, Krypto, Optionsscheine |
 | `real_estate_market.gd`, `property.gd` | Immobilienmarkt je Stadt, Objekte, Bauzinsen, Angebote |
+| `enterprise.gd`, `business.gd` | Einzelunternehmen (Konto, Kredit, Steuern) und Betriebe (Nachfrage, Personal, Ereignisse) |
 | `re_portfolio.gd` | Immobilien des Spielers: Kauf, Finanzierung, Vermietung, Sanierung, Verkauf, Vermietungseinkünfte |
 
 ## Testen
@@ -64,6 +66,12 @@ Immobilien (Markt über 40 Jahre, Kauf, Finanzierung, Miete, Steuer, Verkauf, Zw
 & "D:\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path . -s res://tests/test_realestate.gd
 ```
 Rendite einer Musterinvestition je Stadt: `-s res://tests/re_balance.gd`
+
+Kleingewerbe (Gründung, Kredit, Personal, Steuern, Haftung, Speichern/Laden):
+```powershell
+& "D:\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path . -s res://tests/test_business.gd
+```
+Gewinn je Geschäftsidee und Stadt: `-s res://tests/biz_balance.gd` (mit `-- --employed` nebenberuflich)
 
 Screenshots aller Bildschirme (mit Fenster): `--path . -- --shot=<Ordner>`
 

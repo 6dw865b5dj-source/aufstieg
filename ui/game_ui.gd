@@ -183,7 +183,7 @@ func _enter_game() -> void:
 	_screens = {
 		"overview": OverviewScreen.new(), "market": MarketScreen.new(), "company": CompanyScreen.new(),
 		"instrument": InstrumentScreen.new(),
-		"depot": DepotScreen.new(), "realestate": RealEstateScreen.new(), "bank": BankScreen.new(), "news": NewsScreen.new(),
+		"depot": DepotScreen.new(), "realestate": RealEstateScreen.new(), "business": BusinessScreen.new(), "bank": BankScreen.new(), "news": NewsScreen.new(),
 	}
 	for k in _screens.keys():
 		var s: BaseScreen = _screens[k]
@@ -257,7 +257,7 @@ func _build_nav() -> Control:
 	p.custom_minimum_size.x = 180
 	var v := UI.vbox(4)
 	p.add_child(v)
-	for e in [["overview", "Übersicht"], ["market", "Börse"], ["depot", "Depot"], ["realestate", "Immobilien"], ["bank", "Bank & Job"], ["news", "Nachrichten"]]:
+	for e in [["overview", "Übersicht"], ["market", "Börse"], ["depot", "Depot"], ["realestate", "Immobilien"], ["business", "Gewerbe"], ["bank", "Bank & Job"], ["news", "Nachrichten"]]:
 		var b := UI.button(str(e[1]), show_screen.bind(str(e[0])))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
@@ -532,6 +532,32 @@ func _screenshot_mode(dir: String) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("%s/realestate_own.png" % dir)
+	# Gewerbe: Businessplan ansehen, Foodtruck gründen, ein Jahr laufen lassen
+	var bs: BusinessScreen = _screens["business"]
+	show_screen("business")
+	await get_tree().process_frame
+	_refresh_all()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_content.scroll_vertical = 0
+	get_viewport().get_texture().get_image().save_png("%s/business_plan.png" % dir)
+	world.player.employed = false
+	print("Gründung über Aktion: " + str(world.act("biz_found", {"type": "foodtruck", "city": "bergau", "loan": 20000.0, "staff": true})["msg"]))
+	world.act("biz_auto_draw", {"amount": 1800.0})
+	world.run_days(400)
+	bs._sel = world.player.biz.businesses[0].id
+	show_screen("business")
+	await get_tree().process_frame
+	_refresh_all()
+	await get_tree().process_frame
+	bs._update_detail(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("%s/business_run.png" % dir)
+	_content.scroll_vertical = 700
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("%s/business_detail.png" % dir)
 	show_screen("overview")
 	await get_tree().process_frame
 	_refresh_all()

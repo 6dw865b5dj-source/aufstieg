@@ -29,6 +29,12 @@ var loss_carry := 0  ## Verlustvortrag Einkommensteuer (Cent)
 var gross_year_last := 0
 var last_assessment: Dictionary = {}
 var re := RealEstatePortfolio.new()
+var biz := Enterprise.new()
+var gz_months := 0  ## Gründungszuschuss: verbleibende Monate
+var gz_amount := 0
+var est_prepay := 0  ## Einkommensteuer-Vorauszahlung je Quartal (Cent)
+var est_prepaid_year := 0
+var needy_limit := 15000.0  ## Schonvermögen für Grundsicherung (Euro, Startpreise)
 var alg_months_left := 0
 var alg_amount := 0  ## Arbeitslosengeld je Monat (Cent)
 var basic_income := 563.0
@@ -96,6 +102,7 @@ func setup(w: GameWorld, start: Dictionary, p_name: String, seed_value: int) -> 
 	brokers = bd["brokers"]
 	var ed: Dictionary = GameWorld._load("res://data/life_events.json")
 	life_events = ed["events"]
+	biz.setup(w)
 	_reset_month()
 	var sl: Dictionary = start["start_loan"]
 	_open_loan(w, Money.c(float(sl["amount"])), float(sl["rate"]), int(sl["months"]), "Startkredit")
@@ -119,9 +126,20 @@ func salary(w: GameWorld) -> Dictionary:
 func net_income_month(w: GameWorld) -> int:
 	if employed:
 		return Money.c(float(salary(w)["net"]))
+	if gz_months > 0:
+		return gz_amount
 	if alg_months_left > 0:
 		return alg_amount
-	return Money.c(basic_income * w.macro.cpi / cpi_ref)
+	if needy(w):
+		return Money.c(basic_income * w.macro.cpi / cpi_ref)
+	return 0
+
+
+## Grundsicherung nur bei Bedürftigkeit: kaum Vermögen und kein laufendes Gewerbe
+func needy(w: GameWorld) -> bool:
+	if not biz.businesses.is_empty():
+		return false
+	return giro + tagesgeld + depot_value(w) + biz.cash < Money.c(needy_limit * w.macro.cpi / cpi_ref)
 
 
 func fixed_costs(w: GameWorld) -> int:
@@ -189,7 +207,7 @@ func depot_value(w: GameWorld) -> int:
 
 func net_worth(w: GameWorld) -> int:
 	return giro + tagesgeld + depot_value(w) - loan_balance() - margin_debt \
-			+ short_collateral() - short_value(w) + re.value(w) - re.debt()
+			+ short_collateral() - short_value(w) + re.value(w) - re.debt() + biz.equity()
 
 
 func tagesgeld_rate(w: GameWorld) -> float:
@@ -225,6 +243,8 @@ func handle_action(w: GameWorld, type: String, p: Dictionary) -> Dictionary:
 		return _fail("Privatinsolvenz – keine Aktionen mehr möglich.")
 	if type.begins_with("re_"):
 		return re.handle(w, self, type, p)
+	if type.begins_with("biz_"):
+		return biz.handle(w, self, type, p)
 	match type:
 		"order":
 			return place_order(w, str(p["ticker"]), str(p["side"]), int(p["shares"]), str(p["kind"]),
@@ -266,7 +286,7 @@ static func _fail(msg: String) -> Dictionary:
 
 func _reset_month() -> void:
 	_month = {"income": 0, "fixed": 0, "loans": 0, "interest": 0, "events": 0, "tax": 0,
-			"rent": 0, "re_costs": 0, "mortgage": 0}
+			"rent": 0, "re_costs": 0, "mortgage": 0, "draw": 0, "social": 0, "est": 0}
 
 
 func month_end(w: GameWorld) -> void:
@@ -278,10 +298,25 @@ func month_end(w: GameWorld) -> void:
 	if employed:
 		gross_year += Money.c(gross_month(w))
 	_month["income"] = int(_month["income"]) + inc
-	if not employed and alg_months_left > 0:
+	if not employed and gz_months > 0:
+		gz_months -= 1
+		if gz_months == 0:
+			w.post_news("spieler", "Der Gründungszuschuss ist ausgelaufen. Ab jetzt lebst du von deinen Entnahmen.", {"pause": true})
+	elif not employed and alg_months_left > 0:
 		alg_months_left -= 1
 		if alg_months_left == 0:
 			w.post_news("spieler", "Dein Arbeitslosengeld läuft aus. Du erhältst nun Grundsicherung.", {"pause": true})
+	# Gewerbe: Monatsabschluss, Entnahmen, Krankenversicherung als Selbstständiger
+	var mo := w.calendar.month - 1 if w.calendar.month > 1 else 12
+	biz.month_end(w, self, mo)
+	if not employed and not biz.businesses.is_empty():
+		var kv := biz.health_insurance(w)
+		giro -= kv
+		_month["social"] = int(_month["social"]) + kv
+	if est_prepay > 0 and mo % 3 == 0:
+		giro -= est_prepay
+		est_prepaid_year += est_prepay
+		_month["est"] = int(_month["est"]) + est_prepay
 	# Fixkosten
 	var fc := fixed_costs(w)
 	giro -= fc
@@ -544,8 +579,8 @@ func quit_job(w: GameWorld) -> Dictionary:
 
 
 func _job_market(w: GameWorld) -> void:
-	if employed:
-		return
+	if employed or not biz.businesses.is_empty():
+		return  # Selbstständige suchen keinen Job
 	# Jobsuche: in Rezessionen schwerer
 	var p := 0.18 if w.macro.regime != Macro.Regime.REZESSION else 0.08
 	if alg_months_left == 0 and Money.eur(giro + tagesgeld) > 20000.0:
@@ -1460,19 +1495,24 @@ func _private_taxable(w: GameWorld) -> int:
 	return g
 
 
-## Einkommensteuerbescheid: Lohn (schon versteuert) plus Vermietung und private Veräußerungen.
-## Die Mehr- oder Mindersteuer gegenüber dem Lohnsteuerabzug wird nachgezahlt bzw. erstattet.
+## Einkommensteuerbescheid: Lohn (schon versteuert) plus Gewerbe, Vermietung und private
+## Veräußerungen. Gewerbesteuer wird angerechnet (4 × Messbetrag, § 35 EStG), Vorauszahlungen
+## werden verrechnet. Die Differenz wird nachgezahlt bzw. erstattet.
 func _income_tax_year_end(w: GameWorld) -> void:
 	var priv := _private_taxable(w)
 	var had_re := not re.properties.is_empty() or re.vv_result(re.vv) != 0
 	var vv := re.close_tax_year()
+	var bz := biz.close_year(w)
+	var gw := int(bz.get("profit", 0))
 	gross_year_last = gross_year
 	var gy := gross_year
 	gross_year = 0
-	if priv == 0 and vv == 0 and not had_re:
+	var prepaid := est_prepaid_year
+	est_prepaid_year = 0
+	if priv == 0 and vv == 0 and not had_re and bz.is_empty() and prepaid == 0:
 		return
 	var zve0 := w.country.zve_from_gross(Money.eur(gy) / 12.0) if gy > 0 else 0.0
-	var other := Money.eur(priv + vv - loss_carry)
+	var other := Money.eur(priv + vv + gw - loss_carry)
 	var zve1 := zve0 + other
 	loss_carry = 0
 	if zve1 < 0.0:
@@ -1481,22 +1521,38 @@ func _income_tax_year_end(w: GameWorld) -> void:
 	var c := w.country
 	var t0 := c.income_tax_year(zve0)
 	var t1 := c.income_tax_year(zve1)
-	var tax := Money.c((t1 - t0) + (c.soli_on_income_tax(t1) - c.soli_on_income_tax(t0)))
-	giro -= tax
+	# Anrechnung der Gewerbesteuer, höchstens auf die tatsächlich gezahlte und die auf den Gewinn entfallende ESt
+	var credit := 0.0
+	if not bz.is_empty() and gw > 0:
+		var tx: Dictionary = biz.cfg["tax"]
+		credit = minf(Money.eur(int(bz["mess"])) * float(tx["trade_tax_credit_factor"]), Money.eur(int(bz["gewst"])))
+		credit = minf(credit, maxf(0.0, t1 - c.income_tax_year(maxf(0.0, zve1 - Money.eur(gw)))))
+	var e1 := maxf(0.0, t1 - credit)
+	var tax := Money.c((e1 + c.soli_on_income_tax(e1)) - (t0 + c.soli_on_income_tax(t0)))
+	var due := tax - prepaid
+	giro -= due
 	if tax > 0:
 		tax_total += tax
-	last_assessment = {"year": w.calendar.year - 1, "zve_salary": Money.c(zve0), "vv": vv, "private": priv,
-			"carry": loss_carry, "tax": tax}
+	# Vorauszahlungen fürs neue Jahr (ab 400 € im Jahr)
+	est_prepay = roundi(tax / 4.0) if tax >= Money.c(400.0) and (gw > 0 or vv > 0) else 0
+	last_assessment = {"year": w.calendar.year - 1, "zve_salary": Money.c(zve0), "vv": vv, "private": priv, "business": gw,
+			"credit": Money.c(credit), "gewst": int(bz.get("gewst", 0)), "carry": loss_carry, "tax": tax, "prepaid": prepaid,
+			"due": due, "prepay": est_prepay}
 	var parts: Array[String] = []
+	if not bz.is_empty():
+		parts.append("Gewerbe %s" % Money.fmt(gw))
 	if vv != 0:
 		parts.append("Vermietung %s" % Money.fmt(vv))
 	if priv != 0:
 		parts.append("private Veräußerungen %s" % Money.fmt(priv))
 	var what := ", ".join(parts) if not parts.is_empty() else "keine weiteren Einkünfte"
-	if tax > 0:
-		w.post_news("spieler", "Einkommensteuerbescheid %d (%s): Nachzahlung %s." % [w.calendar.year - 1, what, Money.fmt(tax)], {"pause": true})
-	elif tax < 0:
-		w.post_news("spieler", "Einkommensteuerbescheid %d (%s): Erstattung %s." % [w.calendar.year - 1, what, Money.fmt(-tax)], {"pause": true})
+	var pre := " (Vorauszahlungen %s verrechnet)" % Money.fmt(prepaid) if prepaid > 0 else ""
+	if due > 0:
+		w.post_news("spieler", "Einkommensteuerbescheid %d (%s): Nachzahlung %s%s." % [w.calendar.year - 1, what, Money.fmt(due), pre], {"pause": true})
+	elif due < 0:
+		w.post_news("spieler", "Einkommensteuerbescheid %d (%s): Erstattung %s%s." % [w.calendar.year - 1, what, Money.fmt(-due), pre], {"pause": true})
+	if est_prepay > 0:
+		w.post_news("spieler", "Das Finanzamt setzt Einkommensteuer-Vorauszahlungen von %s je Quartal fest." % Money.fmt(est_prepay))
 	if loss_carry > 0:
 		w.post_news("spieler", "Verlustvortrag ins nächste Jahr: %s." % Money.fmt(loss_carry))
 
