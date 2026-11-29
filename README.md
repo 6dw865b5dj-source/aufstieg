@@ -5,6 +5,7 @@ Realistische Wirtschaftssimulation in Godot 4. Spieldesign siehe [DESIGN.md](DES
 ## Stand
 - **M1 Kernsimulation** ✅ Makroökonomie, 5 Branchen, 25 KI-Firmen mit Buchhaltung, Börse mit agentenbasierter Kursbildung
 - **M2 Ebene 1 spielbar** ✅ Spielfigur mit Job, Startkredit, Girokonto/Dispo, Tagesgeld, Ratenkrediten, Bonität, Depot mit Orders, Abgeltungssteuer, Lebensereignissen, Oberfläche, Speichern/Laden
+- **M3 Tiefe Börse** ✅ ETFs, Anleihen, Rohstoffe/Gold, Krypto, Optionsscheine, Wertpapierkredit, Leerverkauf, Splits, Rückkäufe, Kapitalerhöhungen, Analysten
 
 ## Spielen
 ```powershell
@@ -12,7 +13,7 @@ Realistische Wirtschaftssimulation in Godot 4. Spieldesign siehe [DESIGN.md](DES
 ```
 Oder das Projekt im Godot-Editor öffnen und F5 drücken. Spielstände liegen unter `%APPDATA%\Godot\app_userdata\Aufstieg\saves`.
 
-Steuerung: Leertaste = Pause/Weiter, Tasten 1–5 = Tempo (Pause, 1, 3, 10, 40 Tage pro Sekunde). Bei wichtigen Ereignissen (Order ausgeführt, Rate geplatzt, Jobverlust) hält das Spiel automatisch an.
+Steuerung: Leertaste = Pause/Weiter, Tasten 1–6 = Tempo (Pause, ¼, ½, 1, 5, 20 Tage pro Sekunde; bei ½× dauert ein Spieljahr etwa 12 Minuten). Bei wichtigen Ereignissen (Order ausgeführt, Rate geplatzt, Jobverlust) hält das Spiel automatisch an.
 
 ## Aufbau
 | Ordner | Inhalt |
@@ -32,6 +33,7 @@ Steuerung: Leertaste = Pause/Weiter, Tasten 1–5 = Tempo (Pause, 1, 3, 10, 40 T
 | `stock.gd`, `stock_exchange.gd` | Fairer Wert, Kursbildung, Index NLX, Spread und Markteinfluss |
 | `player.gd` | Spielfigur: Job, Konten, Kredite, Bonität, Depot, Orders, Steuern, Lebensereignisse |
 | `save_game.gd` | Speichern per Wiederholung (Seed + Spieleraktionen) |
+| `instrument.gd`, `markets.gd`, `instruments/` | Gemeinsame Wertpapier-Basis; ETFs, Anleihen, Rohstoff-ETCs, Krypto, Optionsscheine |
 
 ## Testen
 Einmalig importieren (registriert die Klassennamen):
@@ -49,6 +51,10 @@ Balancing über 10 Welten:
 Spielerlogik (Lohnsteuer, Abgeltungssteuer, Kredite, Orders, Insolvenz, Speichern/Laden):
 ```powershell
 & "D:\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path . -s res://tests/test_player.gd
+```
+Anlageklassen, Wertpapierkredit, Leerverkauf, Kapitalmaßnahmen:
+```powershell
+& "D:\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path . -s res://tests/test_markets.gd
 ```
 Screenshots aller Bildschirme (mit Fenster): `--path . -- --shot=<Ordner>`
 

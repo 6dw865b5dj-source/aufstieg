@@ -50,6 +50,11 @@ static func num(v: float, decimals: int = 2) -> String:
 	return ("-" if neg and total != 0 else "") + s
 
 
+## Prozent mit Vorzeichen: signed_pct(3.2) -> "+3,20 %"
+static func signed_pct(v: float, decimals: int = 2) -> String:
+	return ("+" if v > 0.0 else "") + pct(v, decimals)
+
+
 ## Prozent im deutschen Format: pct(9.9) -> "9,90 %"
 static func pct(v: float, decimals: int = 2) -> String:
 	return num(v, decimals) + " %"

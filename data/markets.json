@@ -1,0 +1,28 @@
+{
+  "etfs": [
+    {"ticker": "NLXETF", "name": "Neuland NLX ETF", "industry": "", "index": "Leitindex NLX (alle Aktien)", "ter": 0.0010},
+    {"ticker": "ETF-LM", "name": "Neuland Lebensmittel ETF", "industry": "lebensmittel", "index": "Branche Lebensmittel", "ter": 0.0035},
+    {"ticker": "ETF-EL", "name": "Neuland Elektronik ETF", "industry": "elektronik", "index": "Branche Elektronik", "ter": 0.0035},
+    {"ticker": "ETF-BK", "name": "Neuland Bekleidung ETF", "industry": "bekleidung", "index": "Branche Bekleidung", "ter": 0.0035},
+    {"ticker": "ETF-AU", "name": "Neuland Automobil ETF", "industry": "automobil", "index": "Branche Automobil", "ter": 0.0035},
+    {"ticker": "ETF-EN", "name": "Neuland Energie ETF", "industry": "energie", "index": "Branche Energie", "ter": 0.0035}
+  ],
+  "commodities": [
+    {"ticker": "GOLD", "name": "Gold-ETC (physisch hinterlegt)", "commodity": "gold", "price": 60.0, "roll": 0.0025, "vol": 0.15, "mood_beta": -0.4, "private": true, "collateral": 0.5, "description": "Gold, physisch in Tresoren hinterlegt (≈ 1 g je Stück)"},
+    {"ticker": "OEL", "name": "Öl & Gas ETC", "commodity": "oel_gas", "price": 25.0, "roll": 0.03, "vol": 0.32, "mood_beta": 0.2, "private": false, "collateral": 0.3, "description": "Terminkontrakte auf Öl und Gas (rollierend)"},
+    {"ticker": "METALL", "name": "Industriemetalle ETC", "commodity": "metalle", "price": 40.0, "roll": 0.012, "vol": 0.22, "mood_beta": 0.15, "private": false, "collateral": 0.3, "description": "Terminkontrakte auf Industriemetalle"},
+    {"ticker": "AGRAR", "name": "Agrarrohstoffe ETC", "commodity": "agrar", "price": 20.0, "roll": 0.02, "vol": 0.18, "mood_beta": 0.0, "private": false, "collateral": 0.3, "description": "Terminkontrakte auf Agrarrohstoffe"}
+  ],
+  "coins": [
+    {"ticker": "NRC", "name": "Nordcoin", "price": 850.0, "vol": 0.70, "beta": 1.2, "trend": 0.0004, "spread": 0.002, "volume": 5e7, "supply": 2.0e7},
+    {"ticker": "LMA", "name": "Lumina", "price": 45.0, "vol": 0.90, "beta": 1.5, "trend": 0.0002, "spread": 0.003, "volume": 1.5e7, "supply": 1.2e8},
+    {"ticker": "HFM", "name": "Hafenmünze", "price": 12.0, "vol": 1.00, "beta": 1.5, "trend": 0.0, "spread": 0.004, "volume": 5e6, "supply": 1.5e8},
+    {"ticker": "FJC", "name": "Fjordcash", "price": 6.0, "vol": 1.00, "beta": 1.6, "trend": 0.0, "spread": 0.005, "volume": 3e6, "supply": 2.0e8},
+    {"ticker": "PXT", "name": "Pixeltoken", "price": 1.2, "vol": 1.20, "beta": 1.8, "trend": -0.0002, "spread": 0.008, "volume": 1.5e6, "supply": 6.0e8},
+    {"ticker": "WKT", "name": "Wolkentaler", "price": 0.35, "vol": 1.30, "beta": 1.8, "trend": -0.0003, "spread": 0.010, "volume": 8e5, "supply": 2.0e9}
+  ],
+  "new_coins": [["Kiezcoin", "KZC"], ["Möwentoken", "MWT"], ["Dünencoin", "DNC"], ["Polarchain", "PLC"], ["Funkentaler", "FKT"], ["Glimmercoin", "GLM"], ["Wattcoin", "WTT"], ["Leuchtturm", "LTT"]],
+  "gov_bond_tenors": [2, 5, 10, 30],
+  "corporate_bond_issuers": 6,
+  "warrant_underlyings": 4
+}

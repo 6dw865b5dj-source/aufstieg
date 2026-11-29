@@ -1,12 +1,9 @@
 class_name Stock
-extends RefCounted
+extends Instrument
 ## Eine börsennotierte Aktie. Der faire Wert basiert ausschließlich auf
 ## veröffentlichten Quartalsberichten (kein Insiderwissen des Marktes).
 
 var company: Company
-var ticker := ""
-var price := 1.0
-var prev_close := 1.0
 var fv := 1.0  ## fairer Wert je Aktie
 var e_smooth := 0.0  ## geglätteter Jahresgewinn in Euro
 var e_long := 0.0  ## Durchschnittsgewinn der letzten 3 Jahre (annualisiert)
@@ -16,17 +13,24 @@ var firm_g := 0.0
 var sentiment := 0.0
 var beta := 1.0
 var idio_daily := 0.015
-var listed := true
-var delisting := false
-var final_price := 0.0
 var ipo_day := 0
 var delist_day := -1
 var div_today := 0.0
 var last_surprise := 0.0
 var published: Array[Dictionary] = []
 var dividends: Array[Dictionary] = []  ## {"day", "dps"}
-var closes := PackedFloat32Array()
 var _ret_window: Array[float] = []
+
+# Analysten
+var analyst_count := 0
+var analyst_target := 0.0
+var analyst_votes := [0, 0, 0]  ## Kaufen, Halten, Verkaufen
+
+
+func _init() -> void:
+	kind = "aktie"
+	tax_class = TaxClass.AKTIE
+	shortable = true
 
 
 func shares() -> int:
@@ -111,15 +115,78 @@ func ingest_report(report: Dictionary, g_industry: float) -> void:
 			firm_g = clampf(0.1 * ((rev_now / rev_ly - 1.0) - g_industry), -0.01, 0.01)
 
 
-func push_close() -> void:
+func push_close(day: int) -> void:
 	var r := 0.0
-	if prev_close > 0.0:
+	if prev_close > 0.0 and price > 0.0:
 		r = log(price / prev_close)
 	_ret_window.append(r)
 	if _ret_window.size() > 20:
 		_ret_window.remove_at(0)
-	closes.append(price)
-	prev_close = price
+	super.push_close(day)
+
+
+func half_spread() -> float:
+	return clampf(0.0002 * sqrt(1e10 / maxf(market_cap(), 1e6)), 0.00015, 0.01)
+
+
+func daily_vol() -> float:
+	return idio_daily
+
+
+func adv() -> float:
+	return maxf(market_cap() * StockExchange.TURNOVER, 1.0)
+
+
+func title() -> String:
+	return company.name if company != null else ticker
+
+
+## Empfehlung der Analysten als Text
+func analyst_rating() -> String:
+	if analyst_count == 0:
+		return "keine Abdeckung"
+	var b: int = analyst_votes[0]
+	var h: int = analyst_votes[1]
+	var s: int = analyst_votes[2]
+	if b >= h and b > s:
+		return "Kaufen"
+	if s > b and s >= h:
+		return "Verkaufen"
+	return "Halten"
+
+
+## Analysten aktualisieren ihre Einschätzung nach einem Quartalsbericht.
+## Jeder Analyst sieht den fairen Wert mit eigenem Fehler (gute wie schlechte Analysten).
+func update_analysts(rng: SimRng) -> void:
+	analyst_count = clampi(int(3.0 + log(maxf(market_cap(), 1e8) / 1e8) * 2.5), 2, 20)
+	analyst_votes = [0, 0, 0]
+	var sum := 0.0
+	for i in analyst_count:
+		var t := fv * exp(rng.normal(0.0, 0.18))
+		sum += t
+		var up := t / price - 1.0
+		if up > 0.12:
+			analyst_votes[0] += 1
+		elif up < -0.08:
+			analyst_votes[2] += 1
+		else:
+			analyst_votes[1] += 1
+	analyst_target = sum / analyst_count
+
+
+## Aktiensplit: Kurs, Historie, Gewinne je Aktie und Dividenden werden angepasst.
+func split(ratio: int) -> void:
+	price /= ratio
+	prev_close /= ratio
+	fv /= ratio
+	final_price /= ratio
+	analyst_target /= ratio
+	for i in closes.size():
+		closes[i] = closes[i] / ratio
+	for r in published:
+		r["eps"] = float(r["eps"]) / ratio
+	for d in dividends:
+		d["dps"] = float(d["dps"]) / ratio
 
 
 func momentum() -> float:

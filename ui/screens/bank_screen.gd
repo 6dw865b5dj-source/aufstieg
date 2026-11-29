@@ -22,6 +22,11 @@ var _broker_ids: Array[String] = []
 var _job: Dictionary
 var _quit_btn: Button
 var _result: Label
+var _margin: Dictionary
+var _margin_btn: Button
+var _margin_amount: SpinBox
+var _wallet_label: Label
+var _wallet_btn: Button
 
 
 func build() -> void:
@@ -118,6 +123,31 @@ func build() -> void:
 	UI.body(bc).add_child(UI.button("Depot übertragen", func() -> void:
 		act("broker", {"id": _broker_ids[_broker_opt.selected]}, _result)))
 
+	var r3 := UI.hbox(12)
+	add_child(r3)
+	var mc := UI.card("Wertpapierkredit (Lombardkredit)")
+	r3.add_child(mc)
+	var mi := UI.muted("Beleihe dein Depot: Aktien je nach Größe 40–60 %, ETFs 70 %, Staatsanleihen 80 %, Gold 50 %, Krypto und Optionsscheine 0 %. Fallen die Kurse, droht eine Nachschussforderung. Ab 5.000 € Depotwert und Bonität 70; Leerverkäufe ab 25.000 € Nettovermögen.", 12)
+	mi.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UI.body(mc).add_child(mi)
+	_margin = UI.kv(UI.body(mc), ["Status", "Kredit genutzt", "Zins p. a.", "Beleihungswert Depot", "Freie Sicherheiten"], 1)
+	var mh := UI.hbox(6)
+	UI.body(mc).add_child(mh)
+	_margin_btn = UI.button("Freischalten", func() -> void:
+		act("margin", {"on": not player().margin_enabled}, _result))
+	mh.add_child(_margin_btn)
+	_margin_amount = UI.spin(50, 10000000, 50, 500, " €")
+	mh.add_child(_margin_amount)
+	mh.add_child(UI.button("Tilgen", func() -> void: act("margin_repay", {"amount": _margin_amount.value}, _result)))
+
+	var kc := UI.card("Krypto-Verwahrung")
+	r3.add_child(kc)
+	_wallet_label = UI.muted("")
+	_wallet_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UI.body(kc).add_child(_wallet_label)
+	_wallet_btn = UI.button("", func() -> void: act("crypto_wallet", {"on": not player().crypto_wallet}, _result))
+	UI.body(kc).add_child(_wallet_btn)
+
 	var jc := UI.card("Arbeit")
 	add_child(jc)
 	_job = UI.kv(UI.body(jc), ["Status", "Brutto / Monat", "Sozialabgaben", "Lohnsteuer + Soli", "Netto / Monat", "Fixkosten / Monat"], 3)
@@ -168,6 +198,22 @@ func refresh() -> void:
 	_score_text.text = "%d von 100 (%s). Pünktliche Raten verbessern sie langsam, geplatzte Raten und Dispo am Limit verschlechtern sie stark." % [roundi(sc), verdict]
 	_fsa_label.text = "Aktuell: %s, davon %s genutzt. Bis zu 1.000 € Kapitalerträge im Jahr bleiben steuerfrei." % [
 			Money.fmt(p.freistellung), Money.fmt(p.allowance_used)]
+	if p.margin_enabled:
+		_margin["Status"].text = "freigeschaltet"
+		UI.set_val(_margin["Kredit genutzt"], Money.fmt(p.margin_debt), UITheme.RED if p.margin_debt > 0 else UITheme.TEXT)
+		var cap := p.margin_capacity(w)
+		UI.set_val(_margin["Freie Sicherheiten"], Money.fmt(cap), UITheme.RED if cap < 0 else UITheme.GREEN)
+		_margin_btn.text = "Kündigen"
+	else:
+		_margin["Status"].text = "nicht freigeschaltet"
+		_margin["Kredit genutzt"].text = "–"
+		_margin["Freie Sicherheiten"].text = "–"
+		_margin_btn.text = "Freischalten"
+	_margin["Zins p. a."].text = Money.pct(p.margin_rate(w))
+	_margin["Beleihungswert Depot"].text = Money.fmt(p.collateral_value(w))
+	_wallet_label.text = ("Deine Coins liegen in deiner eigenen Wallet: sicher vor Hackerangriffen auf die Börse, aber jeder Verkauf kostet 2 € Netzwerkgebühr."
+			if p.crypto_wallet else "Deine Coins liegen auf der Kryptobörse: bequem und günstig, aber bei einem Hackerangriff droht der Totalverlust. Übertragen kostet 2 € je Coin-Art.")
+	_wallet_btn.text = "Zurück auf die Börse übertragen" if p.crypto_wallet else "In eigene Wallet übertragen"
 	if not needs_rebuild():
 		return
 	_update_offer()
@@ -179,7 +225,7 @@ func refresh() -> void:
 				Money.pct(float(l["rate"])), Money.fmt(int(l["payment"])), "%d Monate" % int(l["months_left"]), str(l["status"])],
 				[null, null, null, null, null, null, UITheme.RED if str(l["status"]) != "laufend" or int(l["arrears"]) > 0 else UITheme.GREEN])
 		it.set_metadata(0, int(l["id"]))
-	_loans.custom_minimum_size.y = 40 + maxi(1, p.loans.size()) * 31
+	_loans.custom_minimum_size.y = 40 + maxi(1, p.loans.size()) * 33
 	var s := p.salary(w)
 	if p.employed:
 		_job["Status"].text = p.job_title

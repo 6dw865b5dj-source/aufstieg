@@ -6,6 +6,14 @@ extends RefCounted
 ## Spielstände durch Wiederholen der Aktionen exakt rekonstruiert werden können.
 
 const MAX_TRANSACTIONS := 300
+const CRYPTO_FEE := 0.005  ## Gebühr der Kryptobörse
+const WALLET_FEE := 2.0  ## Netzwerkgebühr je Übertragung (Euro)
+const FUND_EXEMPTION := 0.3  ## Teilfreistellung Aktienfonds
+const PRIVATE_FREIGRENZE := 1000.0  ## Freigrenze private Veräußerungsgeschäfte (Euro)
+const MARGIN_ADD := 3.0  ## Aufschlag Wertpapierkredit auf den Leitzins
+const MARGIN_MIN_DEPOT := 5000.0
+const SHORT_MIN_NET_WORTH := 25000.0
+const SHORT_MARGIN := 1.3  ## Sicherheiten je Euro Leerverkaufswert
 
 var name := "Spieler"
 var birth_year := 2005
@@ -28,6 +36,11 @@ var score := 85.0
 var broker_id := "neo"
 var loans: Array[Dictionary] = []
 var positions: Dictionary = {}  ## Ticker -> Array[Dictionary] Lose {"shares", "cost", "day"}
+var shorts: Dictionary = {}  ## Ticker -> {"shares", "proceeds" (gesperrter Erlös), "day"}
+var margin_enabled := false
+var margin_debt := 0
+var margin_call_days := -1
+var crypto_wallet := false
 var orders: Array[Dictionary] = []
 var next_order_id := 1
 var next_loan_id := 1
@@ -37,6 +50,8 @@ var freistellung := 0
 var allowance_used := 0
 var pot_stocks := 0  ## Aktienverlusttopf
 var pot_other := 0  ## allgemeiner Verlusttopf
+var pot_private := 0  ## Verlustvortrag private Veräußerungsgeschäfte
+var private_gains_year := 0  ## steuerpflichtige private Veräußerungsgewinne im laufenden Jahr
 var tax_year := 0
 var tax_total := 0
 var realized_year := 0
@@ -144,10 +159,10 @@ func cost_basis(ticker: String) -> int:
 
 
 func position_value(w: GameWorld, ticker: String) -> int:
-	var s: Stock = w.exchange.by_ticker.get(ticker)
+	var s := w.instrument(ticker)
 	if s == null:
 		return 0
-	return Money.c(shares_held(ticker) * s.price)
+	return Money.c(shares_held(ticker) * (s.price if s.listed else s.final_price))
 
 
 func depot_value(w: GameWorld) -> int:
@@ -158,7 +173,8 @@ func depot_value(w: GameWorld) -> int:
 
 
 func net_worth(w: GameWorld) -> int:
-	return giro + tagesgeld + depot_value(w) - loan_balance()
+	return giro + tagesgeld + depot_value(w) - loan_balance() - margin_debt \
+			+ short_collateral() - short_value(w)
 
 
 func tagesgeld_rate(w: GameWorld) -> float:
@@ -210,6 +226,12 @@ func handle_action(w: GameWorld, type: String, p: Dictionary) -> Dictionary:
 			return set_broker(w, str(p["id"]))
 		"quit_job":
 			return quit_job(w)
+		"margin":
+			return set_margin(w, bool(p["on"]))
+		"margin_repay":
+			return repay_margin(w, Money.c(float(p["amount"])))
+		"crypto_wallet":
+			return set_crypto_wallet(w, bool(p["on"]))
 	return _fail("Unbekannte Aktion: " + type)
 
 
@@ -257,6 +279,7 @@ func month_end(w: GameWorld) -> void:
 		var di := roundi(-giro * dispo_rate(w) / 1200.0)
 		giro -= di
 		_month["interest"] = int(_month["interest"]) - di
+	_margin_month(w)
 	_loans_month(w)
 	_life_events(w)
 	_job_market(w)
@@ -273,6 +296,7 @@ func year_end(w: GameWorld) -> void:
 	w.post_news("spieler", "Jahressteuerbescheinigung %d: Kursgewinne %s, Dividenden %s, Zinsen %s, Steuer gezahlt %s." % [
 		w.calendar.year - 1, Money.fmt(realized_year), Money.fmt(dividends_year),
 		Money.fmt(interest_year), Money.fmt(tax_year)])
+	_private_tax_year_end(w)
 	allowance_used = 0
 	tax_year = 0
 	realized_year = 0
@@ -596,10 +620,10 @@ func _garnish(w: GameWorld, amount: int) -> void:
 	for t in positions.keys():
 		if need <= 0:
 			break
-		var s: Stock = w.exchange.by_ticker.get(t)
-		if s == null or not s.listed:
+		var s := w.instrument(t)
+		if s == null or not s.listed or s.price <= 0.0:
 			continue
-		var n := mini(shares_held(t), ceili(Money.eur(need) / maxf(s.price * 0.98, 0.01)))
+		var n := mini(shares_held(t), ceili(Money.eur(need) / maxf(s.price * 0.98, 0.0001)))
 		var res := _execute(w, {"ticker": t, "side": "sell", "shares": n, "kind": "market"}, "Pfändung")
 		if res["ok"]:
 			need -= int(res["net"])
@@ -620,33 +644,59 @@ func _garnish(w: GameWorld, amount: int) -> void:
 
 # ================================================================ Wertpapiere
 
+func trade_fee(inst: Instrument, value_eur: float, is_buy: bool) -> int:
+	if inst.kind == "krypto":
+		var f := maxf(1.0, value_eur * CRYPTO_FEE)
+		if not is_buy and crypto_wallet:
+			f += WALLET_FEE
+		return Money.c(f)
+	return order_fee(value_eur)
+
+
 ## Vorschau einer Order (Kurs, Volumen, Gebühr, geschätzte Steuer). Bucht nichts.
+## mode: "buy", "sell", "short" (Leerverkauf) oder "cover" (Eindeckung)
 func preview_order(w: GameWorld, ticker: String, side: String, shares: int) -> Dictionary:
-	var s: Stock = w.exchange.by_ticker.get(ticker)
-	if s == null or not s.listed or shares <= 0:
+	var inst := w.instrument(ticker)
+	if inst == null or not inst.listed or shares <= 0:
 		return {}
 	var is_buy := side == "buy"
-	var est := w.exchange.estimate_fill(ticker, shares, is_buy)
-	var mk: float = broker()["price_markup"]
+	var est := inst.estimate_fill(shares, is_buy)
+	var mk := 0.0 if inst.kind == "krypto" else float(broker()["price_markup"])
 	var px: float = float(est["avg_price"]) * (1.0 + mk if is_buy else 1.0 - mk)
 	var value := Money.c(px * shares)
-	var fee := order_fee(Money.eur(value))
-	var out := {"price": px, "value": value, "fee": fee, "impact_pct": est["impact_pct"]}
+	var fee := trade_fee(inst, Money.eur(value), is_buy)
+	var out := {"price": px, "value": value, "fee": fee, "impact_pct": est["impact_pct"], "tax_est": 0, "tax_note": ""}
 	if is_buy:
 		out["total"] = value + fee
+		if shorts.has(ticker):
+			out["mode"] = "cover"
+			var release := _short_release(ticker, mini(shares, int(shorts[ticker]["shares"])))
+			out["gain"] = release - value - fee
+			out["tax_est"] = _tax_estimate(w, inst, int(out["gain"]), [] as Array[Dictionary])
+		else:
+			out["mode"] = "buy"
+			out["margin_needed"] = maxi(0, value + fee - maxi(giro, 0))
 	else:
-		var basis := _fifo_cost(ticker, shares)
-		var gain := value - fee - basis
-		out["gain"] = gain
-		out["tax_est"] = _tax_on_gain_estimate(w, gain)
 		out["total"] = value - fee
+		if shares_held(ticker) > 0:
+			out["mode"] = "sell"
+			var lots := _fifo_detail(ticker, mini(shares, shares_held(ticker)))
+			var basis := 0
+			for lot in lots:
+				basis += int(lot["cost"])
+			out["gain"] = value - fee - basis
+			out["tax_est"] = _tax_estimate(w, inst, int(out["gain"]), lots)
+			if inst.tax_class == Instrument.TaxClass.PRIVAT:
+				out["tax_note"] = _private_note(w, lots)
+		else:
+			out["mode"] = "short"
 	return out
 
 
 func place_order(w: GameWorld, ticker: String, side: String, shares: int, kind: String,
 		limit: float, validity: String) -> Dictionary:
-	var s: Stock = w.exchange.by_ticker.get(ticker)
-	if s == null or not s.listed:
+	var inst := w.instrument(ticker)
+	if inst == null or not inst.listed:
 		return _fail("Wertpapier nicht handelbar.")
 	if shares <= 0:
 		return _fail("Stückzahl muss größer als 0 sein.")
@@ -654,25 +704,37 @@ func place_order(w: GameWorld, ticker: String, side: String, shares: int, kind: 
 		return _fail("Ungültige Orderrichtung.")
 	if kind != "market" and limit <= 0.0:
 		return _fail("Bitte ein Limit bzw. einen Stoppkurs angeben.")
+	var pv := preview_order(w, ticker, side, shares)
+	var px: float = limit if kind == "limit" else float(pv["price"])
+	var value := Money.c(px * shares)
 	if side == "sell":
+		var held := shares_held(ticker)
 		var reserved := 0
 		for o in orders:
 			if str(o["ticker"]) == ticker and str(o["side"]) == "sell":
 				reserved += int(o["shares"])
-		if shares + reserved > shares_held(ticker):
-			return _fail("Du hast nur %d Stück im Depot (davon %d bereits in offenen Verkaufsorders)." % [
-					shares_held(ticker), reserved])
+		if held > 0:
+			if shares + reserved > held:
+				return _fail("Du hast nur %d Stück im Depot (davon %d bereits in offenen Verkaufsorders)." % [held, reserved])
+		else:
+			var r := _check_short(w, inst, value + Money.c(reserved * px))
+			if not r["ok"]:
+				return r
 	else:
-		var pv := preview_order(w, ticker, side, shares)
-		var px: float = limit if kind == "limit" else float(pv["price"])
-		var need := Money.c(px * shares) + order_fee(px * shares)
-		if need > giro:
-			return _fail("Nicht genug Guthaben auf dem Girokonto (benötigt ca. %s)." % Money.fmt(need))
+		if shorts.has(ticker):
+			if shares > int(shorts[ticker]["shares"]):
+				return _fail("Du bist mit %d Stück leerverkauft – höchstens so viele kannst du eindecken." % int(shorts[ticker]["shares"]))
+		else:
+			var need := value + trade_fee(inst, Money.eur(value), true)
+			if need > giro:
+				var r2 := _check_margin_buy(w, inst, need, value)
+				if not r2["ok"]:
+					return r2
 	var o := {"id": next_order_id, "ticker": ticker, "side": side, "shares": shares, "kind": kind,
 			"limit": limit, "validity": validity, "created": w.calendar.day_index,
 			"expires": w.calendar.day_index + 365 if validity == "gtc" else -1}
 	next_order_id += 1
-	if w.calendar.is_trading_day():
+	if w.calendar.is_trading_day() or inst.trades_daily:
 		var res := _try_execute(w, o)
 		if res.get("ok", false):
 			return res
@@ -704,14 +766,23 @@ static func _kind_de(o: Dictionary) -> String:
 
 
 static func _eur2(v: float) -> String:
-	return ("%.2f €" % v).replace(".", ",")
+	if absf(v) < 1.0 and v != 0.0:
+		return Money.num(v, 4) + " €"
+	return Money.num(v, 2) + " €"
 
 
-## Prüft Ordertrigger nach dem Handelstag (Schlusskurs) und führt aus.
-func process_orders(w: GameWorld) -> void:
-	_book_out_delisted(w)
+## Prüft Ordertrigger (Schlusskurs) und führt aus. Krypto auch an Tagen ohne Börsenhandel.
+func process_orders(w: GameWorld, trading: bool = true) -> void:
+	if insolvent:
+		return
+	if trading:
+		_book_out_delisted(w)
 	var keep: Array[Dictionary] = []
 	for o in orders:
+		var inst := w.instrument(str(o["ticker"]))
+		if inst != null and inst.listed and not trading and not inst.trades_daily:
+			keep.append(o)
+			continue
 		var res := _try_execute(w, o)
 		if res.get("ok", false):
 			continue
@@ -729,11 +800,13 @@ func process_orders(w: GameWorld) -> void:
 			continue
 		keep.append(o)
 	orders = keep
+	if trading:
+		_margin_check(w)
 
 
 func _try_execute(w: GameWorld, o: Dictionary) -> Dictionary:
 	var t := str(o["ticker"])
-	var s: Stock = w.exchange.by_ticker.get(t)
+	var s := w.instrument(t)
 	if s == null or not s.listed:
 		return {"ok": false, "cancel": true, "msg": "%s wird nicht mehr gehandelt." % t}
 	var is_buy := str(o["side"]) == "buy"
@@ -754,21 +827,30 @@ func _try_execute(w: GameWorld, o: Dictionary) -> Dictionary:
 
 func _execute(w: GameWorld, o: Dictionary, note: String) -> Dictionary:
 	var t := str(o["ticker"])
+	var inst := w.instrument(t)
 	var shares: int = o["shares"]
 	var is_buy := str(o["side"]) == "buy"
 	var pv := preview_order(w, t, str(o["side"]), shares)
 	if pv.is_empty():
 		return _fail("Keine Ausführung möglich.")
 	var px: float = pv["price"]
-	if str(o["kind"]) == "limit":
+	if str(o.get("kind", "market")) == "limit":
 		px = minf(px, float(o["limit"])) if is_buy else maxf(px, float(o["limit"]))
 	var value := Money.c(px * shares)
-	var fee := order_fee(Money.eur(value))
+	var fee := trade_fee(inst, Money.eur(value), is_buy)
 	if is_buy:
-		if value + fee > giro:
-			return {"ok": false, "cancel": true, "msg": "Kauf %d %s: nicht genug Guthaben." % [shares, t]}
-		w.exchange.execute_order(t, shares, true)
-		giro -= value + fee
+		if shorts.has(t):
+			return _cover(w, inst, shares, px, value, fee, note)
+		var need := value + fee
+		if need > giro:
+			var shortfall := need - maxi(giro, 0)
+			if not margin_enabled or _capacity_with(w, roundi(value * inst.collateral_rate), 0, -maxi(giro, 0), shortfall, 0) < 0:
+				return {"ok": false, "cancel": true, "msg": "Kauf %d %s: nicht genug Guthaben bzw. Kreditrahmen." % [shares, t]}
+			margin_debt += shortfall
+			giro -= need - shortfall
+		else:
+			giro -= need
+		inst.apply_impact(shares, true)
 		if not positions.has(t):
 			positions[t] = [] as Array[Dictionary]
 		var lots: Array = positions[t]
@@ -778,93 +860,519 @@ func _execute(w: GameWorld, o: Dictionary, note: String) -> Dictionary:
 		w.post_news("spieler", "Order ausgeführt: Kauf %d %s zu %s (Gebühr %s)." % [shares, t, _eur2(px), Money.fmt(fee)],
 				{"pause": true, "ticker": t})
 		return _ok("Gekauft: %d %s zu %s." % [shares, t, _eur2(px)], {"net": -(value + fee)})
-	shares = mini(shares, shares_held(t))
-	if shares <= 0:
-		return {"ok": false, "cancel": true, "msg": "Keine Aktien %s im Depot." % t}
-	w.exchange.execute_order(t, shares, false)
-	var basis := _fifo_remove(t, shares)
+	var held := shares_held(t)
+	if held <= 0:
+		if note != "":
+			return {"ok": false, "cancel": true, "msg": "Keine %s im Depot." % t}
+		return _short_sell(w, inst, shares, px, value, fee)
+	if shares > held:
+		shares = held
+		value = Money.c(px * shares)
+		fee = trade_fee(inst, Money.eur(value), false)
+	inst.apply_impact(shares, false)
+	var lots2 := _fifo_remove_detail(t, shares)
 	var proceeds := value - fee
-	var gain := proceeds - basis
-	var tax := _tax_on_gain(w, gain)
-	giro += proceeds - tax
-	realized_year += gain
+	var tax := _tax_disposal(w, inst, lots2, proceeds)
+	_credit(proceeds - tax)
 	fees_total += fee
 	_log(w, "verkauf", t, shares, px, fee, tax, proceeds - tax, note)
+	var basis := 0
+	for lot in lots2:
+		basis += int(lot["cost"])
 	w.post_news("spieler", "Order ausgeführt: Verkauf %d %s zu %s. Ergebnis %s, Steuer %s." % [
-			shares, t, _eur2(px), Money.fmt(gain), Money.fmt(tax)], {"pause": true, "ticker": t})
+			shares, t, _eur2(px), Money.fmt(proceeds - basis), Money.fmt(tax)], {"pause": true, "ticker": t})
 	return _ok("Verkauft: %d %s zu %s." % [shares, t, _eur2(px)], {"net": proceeds - tax})
 
 
-func _fifo_cost(t: String, shares: int) -> int:
-	var c := 0
+## Gutschrift: zuerst wird ein Wertpapierkredit getilgt, der Rest geht aufs Girokonto
+func _credit(amount: int) -> void:
+	if amount > 0 and margin_debt > 0:
+		var r := mini(margin_debt, amount)
+		margin_debt -= r
+		amount -= r
+	giro += amount
+
+
+func _fifo_detail(t: String, shares: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	var left := shares
 	if not positions.has(t):
-		return 0
+		return out
 	for lot in positions[t]:
 		if left <= 0:
 			break
 		var n := mini(left, int(lot["shares"]))
-		c += roundi(float(int(lot["cost"])) * n / int(lot["shares"]))
+		out.append({"shares": n, "cost": roundi(float(int(lot["cost"])) * n / int(lot["shares"])), "day": int(lot["day"])})
 		left -= n
+	return out
+
+
+func _fifo_cost(t: String, shares: int) -> int:
+	var c := 0
+	for lot in _fifo_detail(t, shares):
+		c += int(lot["cost"])
 	return c
 
 
-func _fifo_remove(t: String, shares: int) -> int:
-	var c := 0
+## Entnimmt Lose nach FIFO. Gibt die entnommenen Teil-Lose zurück.
+func _fifo_remove_detail(t: String, shares: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	var left := shares
 	var lots: Array = positions[t]
 	while left > 0 and not lots.is_empty():
 		var lot: Dictionary = lots[0]
 		var n := mini(left, int(lot["shares"]))
 		if n == int(lot["shares"]):
-			c += int(lot["cost"])
+			out.append({"shares": n, "cost": int(lot["cost"]), "day": int(lot["day"])})
 			lots.remove_at(0)
 		else:
 			var part := roundi(float(int(lot["cost"])) * n / int(lot["shares"]))
-			c += part
+			out.append({"shares": n, "cost": part, "day": int(lot["day"])})
 			lot["cost"] = int(lot["cost"]) - part
 			lot["shares"] = int(lot["shares"]) - n
 		left -= n
 	if lots.is_empty():
 		positions.erase(t)
-	return c
+	return out
 
 
-## Wertlos gewordene Aktien insolventer Firmen ausbuchen (Verlust in den Aktientopf)
+## Wertlos gewordene Aktien insolventer Firmen ausbuchen; Leerverkäufe darauf schließen
 func _book_out_delisted(w: GameWorld) -> void:
 	for t in positions.keys():
-		var s: Stock = w.exchange.by_ticker.get(t)
-		if s != null and s.listed:
+		var s := w.instrument(t)
+		if s == null or s.listed or s.kind != "aktie":
 			continue
 		var n := shares_held(t)
-		var basis := cost_basis(t)
-		positions.erase(t)
-		pot_stocks += basis
-		realized_year -= basis
+		var lots := _fifo_remove_detail(t, n)
+		var basis := 0
+		for lot in lots:
+			basis += int(lot["cost"])
+		_tax_disposal(w, s, lots, 0)
 		_log(w, "ausbuchung", t, n, 0.0, 0, 0, 0, "Insolvenz – wertlos ausgebucht")
 		w.post_news("spieler", "%d Aktien %s wurden nach der Insolvenz wertlos ausgebucht. Verlust %s (verrechenbar)." % [
 				n, t, Money.fmt(basis)], {"pause": true})
+	for t in shorts.keys():
+		var s2 := w.instrument(t)
+		if s2 == null or s2.listed:
+			continue
+		var sh: Dictionary = shorts[t]
+		var gain := int(sh["proceeds"])
+		var tax := _tax_on_gain(w, gain)
+		giro += gain - tax
+		realized_year += gain
+		shorts.erase(t)
+		_log(w, "eindeckung", t, int(sh["shares"]), 0.0, 0, tax, gain - tax, "Insolvenz – Leerverkauf geschlossen")
+		w.post_news("spieler", "Dein Leerverkauf in %s wurde nach der Insolvenz geschlossen: Gewinn %s." % [t, Money.fmt(gain)], {"pause": true})
 
 
 func on_dividend(w: GameWorld, ticker: String, dps: float) -> void:
+	if shorts.has(ticker) and dps > 0.0:
+		# Leerverkäufer zahlen die Dividende an den Verleiher (Kompensationszahlung)
+		var comp := Money.c(dps * int(shorts[ticker]["shares"]))
+		giro -= comp
+		_log(w, "kompensation", ticker, int(shorts[ticker]["shares"]), dps, 0, 0, -comp, "Dividendenausgleich Leerverkauf")
 	var n := shares_held(ticker)
 	if n <= 0 or dps <= 0.0:
 		return
 	var gross := Money.c(dps * n)
 	var tax := _tax_on_income(w, gross)
-	giro += gross - tax
+	_credit(gross - tax)
 	dividends_year += gross
 	_log(w, "dividende", ticker, n, dps, 0, tax, gross - tax, "")
 	w.post_news("spieler", "Dividende %s: %s brutto, %s netto nach Steuern." % [ticker, Money.fmt(gross), Money.fmt(gross - tax)])
 
 
-# ================================================================ Abgeltungssteuer
+## Ereignisse der übrigen Anlageklassen (Kupons, Ausschüttungen, Fälligkeiten, Ausfälle)
+func on_instrument_event(w: GameWorld, ev: Dictionary) -> void:
+	if insolvent:
+		return
+	var t := str(ev.get("ticker", ""))
+	var amount: float = ev.get("amount", 0.0)
+	match str(ev["type"]):
+		"coupon":
+			var n := shares_held(t)
+			if n > 0:
+				var gross := Money.c(amount * n)
+				var tax := _tax_on_income(w, gross)
+				_credit(gross - tax)
+				interest_year += gross
+				_log(w, "kupon", t, n, amount, 0, tax, gross - tax, "")
+				w.post_news("spieler", "Zinszahlung %s: %s brutto." % [t, Money.fmt(gross)])
+		"distribution":
+			var n2 := shares_held(t)
+			if n2 > 0:
+				var gross2 := Money.c(amount * n2)
+				var tax2 := _tax_on_income(w, roundi(gross2 * (1.0 - FUND_EXEMPTION)))
+				_credit(gross2 - tax2)
+				dividends_year += gross2
+				_log(w, "ausschuettung", t, n2, amount, 0, tax2, gross2 - tax2, "")
+				w.post_news("spieler", "Ausschüttung %s: %s brutto, %s netto." % [t, Money.fmt(gross2), Money.fmt(gross2 - tax2)])
+		"redemption", "expiry", "delisted":
+			var n3 := shares_held(t)
+			if n3 > 0:
+				var inst := w.instrument(t)
+				var proceeds := Money.c(amount * n3)
+				var lots := _fifo_remove_detail(t, n3)
+				var tax3 := _tax_disposal(w, inst, lots, proceeds)
+				_credit(proceeds - tax3)
+				var label := {"redemption": "rueckzahlung", "expiry": "faelligkeit", "delisted": "ausbuchung"}
+				_log(w, str(label[ev["type"]]), t, n3, amount, 0, tax3, proceeds - tax3, "")
+				w.post_news("spieler", "%s: %d × %s abgerechnet – Gutschrift %s." % [inst.title() if inst != null else t, n3,
+						_eur2(amount), Money.fmt(proceeds - tax3)], {"pause": true})
+		"hack":
+			if crypto_wallet:
+				w.post_news("spieler", "Deine Coins liegen in der eigenen Wallet und sind sicher.")
+				return
+			var lost := 0
+			for t2 in positions.keys():
+				var inst2 := w.instrument(t2)
+				if inst2 != null and inst2.kind == "krypto":
+					lost += position_value(w, t2)
+					var n4 := shares_held(t2)
+					positions.erase(t2)
+					_log(w, "verlust", t2, n4, 0.0, 0, 0, 0, "Hackerangriff auf die Kryptobörse")
+			if lost > 0:
+				w.post_news("spieler", "Deine Coins auf der Kryptobörse im Wert von %s wurden gestohlen. Steuerlich nicht absetzbar." % Money.fmt(lost),
+						{"pause": true})
+
+
+func on_split(w: GameWorld, ticker: String, ratio: int) -> void:
+	if positions.has(ticker):
+		for lot in positions[ticker]:
+			lot["shares"] = int(lot["shares"]) * ratio
+	if shorts.has(ticker):
+		shorts[ticker]["shares"] = int(shorts[ticker]["shares"]) * ratio
+	for o in orders:
+		if str(o["ticker"]) == ticker:
+			o["shares"] = int(o["shares"]) * ratio
+			o["limit"] = float(o["limit"]) / ratio
+	if positions.has(ticker) or shorts.has(ticker):
+		w.post_news("spieler", "Aktiensplit %s 1:%d – deine Stückzahl wurde angepasst." % [ticker, ratio])
+
+
+## Kapitalerhöhung: Bezugsrechte werden automatisch verkauft (Anschaffungskosten 0)
+func on_rights(w: GameWorld, ticker: String, value_per_share: float) -> void:
+	var n := shares_held(ticker)
+	if n <= 0 or value_per_share <= 0.0:
+		return
+	var gross := Money.c(n * value_per_share)
+	var tax := _tax_on_gain(w, gross)
+	_credit(gross - tax)
+	realized_year += gross
+	_log(w, "bezugsrechte", ticker, n, value_per_share, 0, tax, gross - tax, "automatisch verkauft")
+	w.post_news("spieler", "Kapitalerhöhung %s: Deine Bezugsrechte wurden für %s verkauft." % [ticker, Money.fmt(gross)])
+
+
+# ================================================================ Wertpapierkredit und Leerverkauf
+
+func collateral_value(w: GameWorld) -> int:
+	var v := 0
+	for t in positions.keys():
+		var inst := w.instrument(t)
+		if inst != null and inst.listed:
+			v += roundi(position_value(w, t) * inst.collateral_rate)
+	return v
+
+
+func short_value(w: GameWorld) -> int:
+	var v := 0
+	for t in shorts.keys():
+		var inst := w.instrument(t)
+		if inst != null:
+			v += Money.c(int(shorts[t]["shares"]) * (inst.price if inst.listed else inst.final_price))
+	return v
+
+
+func short_collateral() -> int:
+	var v := 0
+	for t in shorts.keys():
+		v += int(shorts[t]["proceeds"])
+	return v
+
+
+func margin_requirement(w: GameWorld) -> int:
+	return margin_debt + roundi(short_value(w) * SHORT_MARGIN)
+
+
+## Freie Sicherheiten: positiv = Spielraum, negativ = Nachschusspflicht
+func margin_capacity(w: GameWorld) -> int:
+	return collateral_value(w) + short_collateral() + maxi(giro, 0) - margin_requirement(w)
+
+
+func _capacity_with(w: GameWorld, d_coll: int, d_short_coll: int, d_giro_pos: int, d_debt: int, d_short_val: int) -> int:
+	return collateral_value(w) + d_coll + short_collateral() + d_short_coll + maxi(giro, 0) + d_giro_pos \
+			- (margin_debt + d_debt) - roundi((short_value(w) + d_short_val) * SHORT_MARGIN)
+
+
+func margin_rate(w: GameWorld) -> float:
+	return w.macro.policy_rate + MARGIN_ADD
+
+
+func borrow_fee_rate(inst: Instrument) -> float:
+	return 0.015 if inst.collateral_rate >= 0.6 else 0.04
+
+
+func _check_margin_buy(w: GameWorld, inst: Instrument, need: int, value: int) -> Dictionary:
+	if not margin_enabled:
+		return _fail("Nicht genug Guthaben auf dem Girokonto (benötigt ca. %s). Tipp: Mit einem Wertpapierkredit kannst du Wertpapiere beleihen." % Money.fmt(need))
+	var shortfall := need - maxi(giro, 0)
+	var cap := _capacity_with(w, roundi(value * inst.collateral_rate), 0, -maxi(giro, 0), shortfall, 0)
+	if cap < 0:
+		return _fail("Wertpapierkredit reicht nicht: Es fehlen %s an Sicherheiten." % Money.fmt(-cap))
+	return _ok("")
+
+
+func _check_short(w: GameWorld, inst: Instrument, value: int) -> Dictionary:
+	if not inst.shortable:
+		return _fail("Du hast keine %s im Depot. Leerverkäufe sind nur bei Aktien und ETFs möglich." % inst.ticker)
+	if not margin_enabled:
+		return _fail("Du hast keine %s im Depot. Für Leerverkäufe brauchst du einen Wertpapierkredit (Bank & Job)." % inst.ticker)
+	if net_worth(w) < Money.c(SHORT_MIN_NET_WORTH):
+		return _fail("Leerverkäufe gibt es erst ab %s Nettovermögen." % Money.fmt(Money.c(SHORT_MIN_NET_WORTH)))
+	var cap := _capacity_with(w, 0, value, 0, 0, value)
+	if cap < 0:
+		return _fail("Nicht genug Sicherheiten für den Leerverkauf: Es fehlen %s." % Money.fmt(-cap))
+	return _ok("")
+
+
+func set_margin(w: GameWorld, on: bool) -> Dictionary:
+	if on:
+		if margin_enabled:
+			return _fail("Der Wertpapierkredit ist bereits freigeschaltet.")
+		if depot_value(w) < Money.c(MARGIN_MIN_DEPOT):
+			return _fail("Wertpapierkredit erst ab %s Depotwert." % Money.fmt(Money.c(MARGIN_MIN_DEPOT)))
+		if score < 70.0:
+			return _fail("Deine Bonität (%d) reicht nicht – mindestens 70 nötig." % roundi(score))
+		margin_enabled = true
+		return _ok("Wertpapierkredit freigeschaltet. Zins: Leitzins + %s." % Money.pct(MARGIN_ADD, 1))
+	if margin_debt > 0 or not shorts.is_empty():
+		return _fail("Erst Kredit zurückzahlen und Leerverkäufe schließen.")
+	margin_enabled = false
+	return _ok("Wertpapierkredit gekündigt.")
+
+
+func repay_margin(w: GameWorld, amount: int) -> Dictionary:
+	amount = mini(amount, margin_debt)
+	if amount <= 0:
+		return _fail("Kein offener Wertpapierkredit.")
+	if giro < amount:
+		return _fail("Nicht genug Guthaben auf dem Girokonto.")
+	giro -= amount
+	margin_debt -= amount
+	return _ok("%s Wertpapierkredit getilgt." % Money.fmt(amount))
+
+
+func set_crypto_wallet(w: GameWorld, on: bool) -> Dictionary:
+	if on == crypto_wallet:
+		return _fail("Keine Änderung.")
+	var coins := 0
+	for t in positions.keys():
+		var inst := w.instrument(t)
+		if inst != null and inst.kind == "krypto":
+			coins += 1
+	var fee := Money.c(WALLET_FEE) * coins
+	if giro < fee:
+		return _fail("Nicht genug Guthaben für die Netzwerkgebühren.")
+	giro -= fee
+	crypto_wallet = on
+	var msg := "Coins in die eigene Wallet übertragen" if on else "Coins zurück auf die Kryptobörse übertragen"
+	if fee > 0:
+		msg += " (Gebühr %s)" % Money.fmt(fee)
+	return _ok(msg + ".")
+
+
+func _short_release(t: String, n: int) -> int:
+	var sh: Dictionary = shorts[t]
+	return roundi(float(int(sh["proceeds"])) * n / maxi(int(sh["shares"]), 1))
+
+
+func _short_sell(w: GameWorld, inst: Instrument, shares: int, px: float, value: int, fee: int) -> Dictionary:
+	var r := _check_short(w, inst, value)
+	if not r["ok"]:
+		return {"ok": false, "cancel": true, "msg": r["msg"]}
+	inst.apply_impact(shares, false)
+	var t := inst.ticker
+	if not shorts.has(t):
+		shorts[t] = {"shares": 0, "proceeds": 0, "day": w.calendar.day_index}
+	var sh: Dictionary = shorts[t]
+	sh["shares"] = int(sh["shares"]) + shares
+	sh["proceeds"] = int(sh["proceeds"]) + value - fee
+	fees_total += fee
+	_log(w, "leerverkauf", t, shares, px, fee, 0, value - fee, "Erlös als Sicherheit gesperrt")
+	w.post_news("spieler", "Leerverkauf ausgeführt: %d %s zu %s." % [shares, t, _eur2(px)], {"pause": true, "ticker": t})
+	return _ok("Leerverkauft: %d %s zu %s." % [shares, t, _eur2(px)], {"net": 0})
+
+
+func _cover(w: GameWorld, inst: Instrument, shares: int, px: float, value: int, fee: int, note: String) -> Dictionary:
+	var t := inst.ticker
+	var sh: Dictionary = shorts[t]
+	var n := mini(shares, int(sh["shares"]))
+	if n < shares:
+		value = Money.c(px * n)
+		fee = trade_fee(inst, Money.eur(value), true)
+	var release := _short_release(t, n)
+	var cost := value + fee
+	var gain := release - cost
+	var tax := 0
+	if inst.tax_class == Instrument.TaxClass.FONDS:
+		tax = _tax_other(w, roundi(gain * (1.0 - FUND_EXEMPTION)))
+	else:
+		tax = _tax_on_gain(w, gain)
+	sh["shares"] = int(sh["shares"]) - n
+	sh["proceeds"] = int(sh["proceeds"]) - release
+	if int(sh["shares"]) <= 0:
+		shorts.erase(t)
+	giro += release - cost - tax
+	realized_year += gain
+	fees_total += fee
+	inst.apply_impact(n, true)
+	_log(w, "eindeckung", t, n, px, fee, tax, release - cost - tax, note)
+	w.post_news("spieler", "Leerverkauf eingedeckt: %d %s zu %s. Ergebnis %s." % [n, t, _eur2(px), Money.fmt(gain)],
+			{"pause": true, "ticker": t})
+	return _ok("Eingedeckt: %d %s zu %s." % [n, t, _eur2(px)], {"net": release - cost - tax})
+
+
+## Tägliche Prüfung der Sicherheiten: Nachschussforderung und Zwangsglattstellung
+func _margin_check(w: GameWorld) -> void:
+	if margin_debt <= 0 and shorts.is_empty():
+		margin_call_days = -1
+		return
+	var cap := margin_capacity(w)
+	if cap >= 0:
+		if margin_call_days >= 0:
+			w.post_news("spieler", "Nachschussforderung erledigt – deine Sicherheiten reichen wieder.")
+		margin_call_days = -1
+		return
+	if margin_call_days < 0:
+		margin_call_days = 0
+		w.post_news("spieler", "NACHSCHUSSFORDERUNG: Deinen Krediten fehlen %s an Sicherheiten. Zahle Geld ein oder reduziere Positionen – sonst stellt der Broker in 3 Handelstagen zwangsweise glatt." % Money.fmt(-cap),
+				{"pause": true})
+		return
+	margin_call_days += 1
+	if margin_call_days < 3:
+		return
+	_liquidate(w)
+	margin_call_days = -1
+
+
+func _liquidate(w: GameWorld) -> void:
+	var guard := 0
+	while guard < 40:
+		guard += 1
+		if giro > 0 and margin_debt > 0:
+			var r := mini(giro, margin_debt)
+			giro -= r
+			margin_debt -= r
+		if margin_capacity(w) >= roundi(margin_requirement(w) * 0.05):
+			break
+		if not shorts.is_empty():
+			var t: String = shorts.keys()[0]
+			_execute(w, {"ticker": t, "side": "buy", "shares": int(shorts[t]["shares"]), "kind": "market"}, "Zwangsglattstellung")
+			continue
+		var best := ""
+		var best_v := 0
+		for t2 in positions.keys():
+			var v := position_value(w, t2)
+			var inst := w.instrument(t2)
+			if inst != null and inst.listed and v > best_v:
+				best = t2
+				best_v = v
+		if best == "":
+			break
+		_execute(w, {"ticker": best, "side": "sell", "shares": shares_held(best), "kind": "market"}, "Zwangsglattstellung")
+	w.post_news("spieler", "Zwangsglattstellung: Der Broker hat Positionen verkauft bzw. eingedeckt, um deine Kredite zu sichern.",
+			{"pause": true})
+	# Ungedeckte Restschuld wird dem Girokonto belastet (dann greifen Dispo, Mahnung, Pfändung)
+	if margin_debt > 0 and collateral_value(w) == 0 and shorts.is_empty():
+		giro -= margin_debt
+		w.post_news("spieler", "Nach dem Zwangsverkauf bleiben %s Schulden aus dem Wertpapierkredit – sie wurden deinem Girokonto belastet." % Money.fmt(margin_debt),
+				{"pause": true})
+		margin_debt = 0
+
+
+## Monatliche Kosten für Wertpapierkredit und Wertpapierleihe
+func _margin_month(w: GameWorld) -> void:
+	if margin_debt > 0:
+		var i := roundi(margin_debt * margin_rate(w) / 1200.0)
+		margin_debt += i
+		_month["interest"] = int(_month["interest"]) - i
+	for t in shorts.keys():
+		var inst := w.instrument(t)
+		if inst == null or not inst.listed:
+			continue
+		var fee := roundi(int(shorts[t]["shares"]) * Money.c(inst.price) * borrow_fee_rate(inst) / 12.0)
+		giro -= fee
+		_month["interest"] = int(_month["interest"]) - fee
+
+
+# ================================================================ Steuern
 
 func _allowance_left(w: GameWorld) -> int:
 	return maxi(0, freistellung - allowance_used)
 
 
-## Veräußerungsgewinn/-verlust aus Aktien versteuern. Gibt die einbehaltene Steuer zurück.
+## Steuer bei Veräußerung bzw. Rückzahlung nach Steuerart. Gibt die einbehaltene Steuer zurück.
+func _tax_disposal(w: GameWorld, inst: Instrument, lots: Array[Dictionary], proceeds: int) -> int:
+	var basis := 0
+	var n := 0
+	for lot in lots:
+		basis += int(lot["cost"])
+		n += int(lot["shares"])
+	var gain := proceeds - basis
+	realized_year += gain
+	var tc: int = inst.tax_class if inst != null else Instrument.TaxClass.SONSTIGE
+	match tc:
+		Instrument.TaxClass.AKTIE:
+			return _tax_on_gain(w, gain)
+		Instrument.TaxClass.FONDS:
+			return _tax_other(w, roundi(gain * (1.0 - FUND_EXEMPTION)))
+		Instrument.TaxClass.PRIVAT:
+			# Privates Veräußerungsgeschäft: nur innerhalb eines Jahres steuerpflichtig,
+			# Abrechnung im Jahressteuerbescheid mit dem persönlichen Steuersatz
+			for lot in lots:
+				var part := roundi(float(proceeds) * int(lot["shares"]) / maxi(n, 1))
+				if w.calendar.day_index - int(lot["day"]) <= 365:
+					private_gains_year += part - int(lot["cost"])
+			return 0
+	return _tax_other(w, gain)
+
+
+func _tax_estimate(w: GameWorld, inst: Instrument, gain: int, lots: Array[Dictionary]) -> int:
+	var rate := w.country.capital_tax_rate()
+	match inst.tax_class:
+		Instrument.TaxClass.AKTIE:
+			if gain <= 0:
+				return 0
+			return roundi(maxi(0, gain - pot_stocks - pot_other - _allowance_left(w)) * rate)
+		Instrument.TaxClass.FONDS:
+			var g := roundi(gain * (1.0 - FUND_EXEMPTION))
+			return roundi(maxi(0, g - pot_other - _allowance_left(w)) * rate) if g > 0 else 0
+		Instrument.TaxClass.PRIVAT:
+			return 0
+	return roundi(maxi(0, gain - pot_other - _allowance_left(w)) * rate) if gain > 0 else 0
+
+
+func _private_note(w: GameWorld, lots: Array[Dictionary]) -> String:
+	var free := 0
+	var total := 0
+	for lot in lots:
+		total += int(lot["shares"])
+		if w.calendar.day_index - int(lot["day"]) > 365:
+			free += int(lot["shares"])
+	if free == total:
+		return "Haltefrist (1 Jahr) erfüllt – steuerfrei."
+	return "%d von %d Stück unter 1 Jahr gehalten: Gewinn wird im Jahressteuerbescheid mit deinem persönlichen Steuersatz besteuert (Freigrenze 1.000 €)." % [total - free, total]
+
+
+## Allgemeiner Topf (Anleihen, Fonds, Rohstoffe, Termingeschäfte): Verluste in den Topf, Gewinne versteuern
+func _tax_other(w: GameWorld, gain: int) -> int:
+	if gain < 0:
+		pot_other += -gain
+		return 0
+	return _tax_on_income(w, gain)
+
+
+## Aktiengewinn/-verlust versteuern. Gibt die einbehaltene Steuer zurück.
 func _tax_on_gain(w: GameWorld, gain: int) -> int:
 	if gain <= 0:
 		pot_stocks += -gain
@@ -885,13 +1393,6 @@ func _tax_on_gain(w: GameWorld, gain: int) -> int:
 	return tax
 
 
-func _tax_on_gain_estimate(w: GameWorld, gain: int) -> int:
-	if gain <= 0:
-		return 0
-	var g := maxi(0, gain - pot_stocks - pot_other - _allowance_left(w))
-	return roundi(g * w.country.capital_tax_rate())
-
-
 ## Dividenden und Zinsen (allgemeiner Topf). Gibt die einbehaltene Steuer zurück.
 func _tax_on_income(w: GameWorld, amount: int) -> int:
 	var g := amount
@@ -905,6 +1406,32 @@ func _tax_on_income(w: GameWorld, amount: int) -> int:
 	tax_year += tax
 	tax_total += tax
 	return tax
+
+
+## Jahressteuer auf private Veräußerungsgeschäfte (Krypto, physisches Gold) mit persönlichem Steuersatz
+func _private_tax_year_end(w: GameWorld) -> void:
+	var g := private_gains_year
+	private_gains_year = 0
+	if g < 0:
+		pot_private += -g
+		return
+	var use := mini(g, pot_private)
+	pot_private -= use
+	g -= use
+	if g <= 0:
+		return
+	if g < Money.c(PRIVATE_FREIGRENZE):
+		w.post_news("spieler", "Private Veräußerungsgewinne von %s liegen unter der Freigrenze von 1.000 € – steuerfrei." % Money.fmt(g))
+		return
+	var zve := w.country.zve_from_gross(gross_month(w)) if employed else 0.0
+	var gain_eur := Money.eur(g)
+	var t0 := w.country.income_tax_year(zve)
+	var t1 := w.country.income_tax_year(zve + gain_eur)
+	var tax := Money.c((t1 - t0) + (w.country.soli_on_income_tax(t1) - w.country.soli_on_income_tax(t0)))
+	giro -= tax
+	tax_total += tax
+	w.post_news("spieler", "Steuerbescheid: Auf private Veräußerungsgewinne von %s (Krypto/Gold unter 1 Jahr) zahlst du %s Einkommensteuer." % [
+			Money.fmt(g), Money.fmt(tax)], {"pause": true})
 
 
 func _log(w: GameWorld, kind: String, ticker: String, shares: int, price: float, fee: int,

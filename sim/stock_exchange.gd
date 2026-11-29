@@ -19,6 +19,7 @@ const PANIC_BUBBLE := 0.002
 const BUBBLE_LEVEL := 1.25
 const TURNOVER := 0.004  ## Tagesumsatz als Anteil der Marktkapitalisierung
 const IMPACT_Y := 0.8  ## Wurzelgesetz des Markteinflusses
+const SPLIT_LEVEL := 500.0
 
 var country: Country
 var stocks: Array[Stock] = []
@@ -34,6 +35,9 @@ var tr_hist := PackedFloat64Array()
 var day_hist := PackedInt32Array()
 var panics := 0
 var events: Array[Dictionary] = []  ## Ereignisse des letzten Handelstags
+var ratios: Dictionary = {}  ## Branchen-ID ("" = alle) -> [Kursfaktor, Dividendenanteil] des letzten Tages
+var last_m := 0.0  ## Marktfaktor des letzten Handelstags
+var last_mood_change := 0.0
 
 
 func setup(p_country: Country, industries: Array[Industry]) -> void:
@@ -60,6 +64,7 @@ func list_company(c: Company, macro: Macro, day: int, rng: SimRng, ipo_discount:
 	var s := Stock.new()
 	s.company = c
 	s.ticker = c.ticker
+	s.display_name = c.name
 	s.ipo_day = day
 	s.beta = c.industry.beta * rng.range_f(0.85, 1.15)
 	s.book_equity = Money.eur(c.equity())
@@ -73,6 +78,8 @@ func list_company(c: Company, macro: Macro, day: int, rng: SimRng, ipo_discount:
 	s.prev_close = s.price
 	var size_factor := clampf(pow(5e9 / maxf(s.market_cap(), 1e6), 0.12), 0.6, 2.5)
 	s.idio_daily = c.industry.idio_vol * size_factor / sqrt(252.0)
+	s.collateral_rate = 0.6 if s.market_cap() > 5e9 else 0.4
+	s.update_analysts(rng)
 	stocks.append(s)
 	by_ticker[s.ticker] = s
 	return s
@@ -125,6 +132,8 @@ func on_report(c: Company, report: Dictionary, macro: Macro, rng: SimRng) -> voi
 	s.price = maxf(0.01, s.price * exp(jump))
 	s.sentiment += 0.04 * surprise
 	s.last_surprise = surprise
+	s.update_analysts(rng)
+	s.collateral_rate = 0.6 if s.market_cap() > 5e9 else 0.4
 
 
 ## Negative Firmennachricht: sofortiger Abschlag und gedrückte Stimmung
@@ -150,6 +159,7 @@ func step_day(macro: Macro, rng: SimRng, day: int) -> void:
 	var p := PANIC_BASE
 	if valuation_ratio() > BUBBLE_LEVEL:
 		p += PANIC_BUBBLE
+	var mood_before := mood
 	if rng.chance(p):
 		mood -= rng.range_f(0.12, 0.22)
 		m += rng.normal(-0.04, 0.015)
@@ -158,60 +168,72 @@ func step_day(macro: Macro, rng: SimRng, day: int) -> void:
 		events.append({"type": "panic"})
 	mood = mood * MOOD_RHO + rng.normal(0.0, MOOD_SD * sqrt(1.0 - MOOD_RHO * MOOD_RHO))
 	vol_mult = 1.0 + (vol_mult - 1.0) * 0.95
+	last_m = m
+	last_mood_change = mood - mood_before
 
-	var prev_caps := 0.0
-	var new_caps := 0.0
-	var divs := 0.0
+	# Verkettung je Branche und gesamt: [Vortag, heute, Dividenden]
+	var chain := {"": [0.0, 0.0, 0.0]}
 	for s in stocks:
 		if not s.listed:
 			continue
 		var n := float(s.shares())
+		var iid := s.company.industry.id
+		if not chain.has(iid):
+			chain[iid] = [0.0, 0.0, 0.0]
 		# Verkettung über den Vortagesschluss: Kurssprünge zwischen zwei Handelstagen
 		# (Quartalszahlen, große Orders) zählen so zur Indexentwicklung.
-		prev_caps += s.prev_close * n
+		var prev := s.prev_close * n
+		var d := 0.0
 		if s.delisting:
 			s.price = s.final_price
 			s.listed = false
 			s.delisting = false
-			new_caps += s.price * n
-			s.push_close()
-			continue
-		if s.div_today > 0.0:
-			var d := minf(s.div_today, s.price * 0.5)
-			s.price -= d
-			divs += d * n
-			s.div_today = 0.0
-		s.update_fv(macro, g_for(s))
-		s.sentiment = s.sentiment * SENT_RHO + rng.normal(0.0, SENT_SD)
-		var target := log(s.fv) + mood * s.beta + s.sentiment
-		var lp := log(s.price)
-		var dl := KAPPA * (target - lp) + s.beta * m \
-				+ rng.normal(0.0, s.idio_daily * vol_mult) + MOMENTUM * s.momentum()
-		s.price = maxf(0.01, s.price * exp(dl))
-		new_caps += s.price * n
-		s.push_close()
-	if prev_caps > 0.0:
-		index_level *= new_caps / prev_caps
-		tr_level *= (new_caps + divs) / prev_caps
+		else:
+			if s.div_today > 0.0:
+				var dv := minf(s.div_today, s.price * 0.5)
+				s.price -= dv
+				d = dv * n
+				s.div_today = 0.0
+			s.update_fv(macro, g_for(s))
+			s.sentiment = s.sentiment * SENT_RHO + rng.normal(0.0, SENT_SD)
+			var target := log(s.fv) + mood * s.beta + s.sentiment
+			var lp := log(s.price)
+			var dl := KAPPA * (target - lp) + s.beta * m 					+ rng.normal(0.0, s.idio_daily * vol_mult) + MOMENTUM * s.momentum()
+			s.price = maxf(0.01, s.price * exp(dl))
+		var now := s.price * n
+		for key in ["", iid]:
+			var c: Array = chain[key]
+			c[0] = float(c[0]) + prev
+			c[1] = float(c[1]) + now
+			c[2] = float(c[2]) + d
+		s.push_close(day)
+		# Aktiensplit bei sehr hohem Kurs (Optik, Handelbarkeit für Privatanleger)
+		if s.listed and s.price > SPLIT_LEVEL:
+			var ratio := 10 if s.price > SPLIT_LEVEL * 3.0 else 5
+			s.split(ratio)
+			s.company.shares_outstanding *= ratio
+			events.append({"type": "split", "ticker": s.ticker, "ratio": ratio})
+	ratios.clear()
+	for key in chain.keys():
+		var c: Array = chain[key]
+		if float(c[0]) > 0.0:
+			ratios[key] = [float(c[1]) / float(c[0]), float(c[2]) / float(c[0])]
+	if ratios.has(""):
+		var r: Array = ratios[""]
+		index_level *= float(r[0])
+		tr_level *= float(r[0]) + float(r[1])
 	index_hist.append(index_level)
 	tr_hist.append(tr_level)
 	day_hist.append(day)
 
 
-# ---------------------------------------------------------------- Handel (für M2 vorbereitet)
-
-## Halbe Geld-Brief-Spanne als Anteil: große Werte eng, kleine weit
-func half_spread(s: Stock) -> float:
-	return clampf(0.0002 * sqrt(1e10 / maxf(s.market_cap(), 1e6)), 0.00015, 0.01)
-
+# ---------------------------------------------------------------- Handel
 
 func quote(ticker: String) -> Dictionary:
 	var s: Stock = by_ticker.get(ticker)
 	if s == null:
 		return {}
-	var h := half_spread(s)
-	return {"bid": s.price * (1.0 - h), "ask": s.price * (1.0 + h), "last": s.price,
-			"spread_pct": h * 200.0}
+	return s.quote()
 
 
 ## Schätzt Ausführungskurs und Kurseinfluss einer Marktorder.
@@ -219,20 +241,14 @@ func estimate_fill(ticker: String, shares: int, is_buy: bool) -> Dictionary:
 	var s: Stock = by_ticker.get(ticker)
 	if s == null or not s.listed:
 		return {}
-	var value := shares * s.price
-	var adv := maxf(s.market_cap() * TURNOVER, 1.0)
-	var impact := IMPACT_Y * s.idio_daily * sqrt(value / adv)
-	var sign := 1.0 if is_buy else -1.0
-	var avg := s.price * (1.0 + sign * (half_spread(s) + impact * 0.5))
-	return {"avg_price": avg, "impact_pct": impact * 100.0, "value": avg * shares}
+	return s.estimate_fill(shares, is_buy)
 
 
 ## Führt eine Marktorder aus; die Hälfte des Einflusses bleibt dauerhaft im Kurs.
 func execute_order(ticker: String, shares: int, is_buy: bool) -> Dictionary:
-	var est := estimate_fill(ticker, shares, is_buy)
-	if est.is_empty():
-		return est
-	var s: Stock = by_ticker[ticker]
-	var impact: float = est["impact_pct"] / 100.0
-	s.price *= exp((1.0 if is_buy else -1.0) * impact * 0.5)
+	var s: Stock = by_ticker.get(ticker)
+	if s == null or not s.listed:
+		return {}
+	var est := s.estimate_fill(shares, is_buy)
+	s.apply_impact(shares, is_buy)
 	return est

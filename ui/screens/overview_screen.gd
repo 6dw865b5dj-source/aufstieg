@@ -22,7 +22,7 @@ func build() -> void:
 	row.add_child(a)
 	_nw_big = UI.label("", 30)
 	UI.body(a).add_child(_nw_big)
-	_assets = UI.kv(UI.body(a), ["Girokonto", "Tagesgeld", "Depotwert", "Kredite", "Bonität"], 1)
+	_assets = UI.kv(UI.body(a), ["Girokonto", "Tagesgeld", "Depotwert", "Leerverkäufe", "Kredite", "Bonität"], 1)
 
 	var m := UI.card("Letzter Monat")
 	row.add_child(m)
@@ -68,7 +68,10 @@ func refresh() -> void:
 	UI.set_val(_assets["Girokonto"], Money.fmt(p.giro), UITheme.RED if p.giro < 0 else UITheme.TEXT)
 	_assets["Tagesgeld"].text = Money.fmt(p.tagesgeld)
 	_assets["Depotwert"].text = Money.fmt(p.depot_value(w))
-	UI.set_val(_assets["Kredite"], Money.fmt(-p.loan_balance()), UITheme.RED if p.loan_balance() > 0 else UITheme.TEXT)
+	var debts := p.loan_balance() + p.margin_debt
+	UI.set_val(_assets["Kredite"], Money.fmt(-debts), UITheme.RED if debts > 0 else UITheme.TEXT)
+	var sv := p.short_collateral() - p.short_value(w)
+	UI.set_val(_assets["Leerverkäufe"], UI.signed_money(sv) if not p.shorts.is_empty() else "–", UITheme.sign_color(float(sv)))
 	_assets["Bonität"].text = "%d / 100" % roundi(p.score)
 
 	var lm := p.last_month

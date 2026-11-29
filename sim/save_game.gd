@@ -5,7 +5,7 @@ extends RefCounted
 ## Beim Laden wird die Welt neu aufgebaut und bis zum gespeicherten Tag nachgerechnet.
 ## Hinweis: Spielstände gelten nur für dieselbe Spielversion (SAVE_VERSION).
 
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 const SAVE_DIR := "user://saves"
 
 

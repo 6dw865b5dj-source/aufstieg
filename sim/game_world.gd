@@ -13,6 +13,7 @@ var country: Country
 var calendar: SimCalendar
 var macro: Macro
 var exchange: StockExchange
+var markets: Markets
 var strategies: Dictionary = {}
 var industries: Array[Industry] = []
 var industry_by_id: Dictionary = {}
@@ -78,6 +79,24 @@ func setup(seed_value: int, data_dir: String = "res://data") -> void:
 	for c in companies:
 		exchange.list_company(c, macro, calendar.day_index, rng, 0.0, rng.range_f(15.0, 120.0))
 	next_cb_day = calendar.day_index + country.meeting_interval_days
+	# Dividenden für das Geschäftsjahr vor Spielbeginn (Hauptversammlungen April bis Juni)
+	for c in companies:
+		var est := c.estimate_annual_net_income(macro, country)
+		if est > 0.0:
+			var dps := floorf(est * float(c.strat["payout"]) / c.shares_outstanding * 100.0) / 100.0
+			if dps > 0.0:
+				scheduled.append({"day": calendar.day_index + rng.range_i(100, 170), "type": "dividend",
+						"company": c, "dps": dps, "buyback": 0})
+	markets = Markets.new()
+	markets.setup(self)
+
+
+## Sucht ein handelbares Wertpapier (Aktie oder anderes Instrument) über den Ticker.
+func instrument(ticker: String) -> Instrument:
+	var s: Instrument = exchange.by_ticker.get(ticker)
+	if s != null:
+		return s
+	return markets.by_ticker.get(ticker)
 
 
 static func _load(path: String) -> Dictionary:
@@ -131,6 +150,8 @@ func dispose() -> void:
 	industries.clear()
 	exchange.stocks.clear()
 	exchange.by_ticker.clear()
+	if markets != null:
+		markets.dispose()
 
 
 func active_companies() -> Array[Company]:
@@ -158,17 +179,33 @@ func step_day() -> void:
 	calendar.advance()
 	if calendar.month != prev_month:
 		_month_end(prev_year, prev_month)
-	if calendar.is_trading_day():
+	var trading := calendar.is_trading_day()
+	if trading:
 		if calendar.day_index >= next_cb_day:
 			_central_bank_meeting()
 			next_cb_day += country.meeting_interval_days
 		_process_scheduled()
 		exchange.step_day(macro, rng, calendar.day_index)
-		if player != null:
-			player.process_orders(self)
 		for ev in exchange.events:
-			if ev["type"] == "panic":
-				post_news("markt", "Panik an der Börse: Der %s bricht ein." % StockExchange.INDEX_NAME)
+			match str(ev["type"]):
+				"panic":
+					post_news("markt", "Panik an der Börse: Der %s bricht ein." % StockExchange.INDEX_NAME)
+				"split":
+					var st: Stock = exchange.by_ticker.get(ev["ticker"])
+					post_news("firma", "Aktiensplit bei %s im Verhältnis 1:%d." % [st.title(), int(ev["ratio"])],
+							{"ticker": ev["ticker"]})
+					if player != null:
+						player.on_split(self, str(ev["ticker"]), int(ev["ratio"]))
+		markets.step_trading(self)
+	markets.step_crypto(self, trading)
+	for ev in markets.events:
+		if ev.has("text"):
+			post_news("markt" if str(ev["type"]) != "news" else "anlage", str(ev["text"]), {"ticker": ev.get("ticker", "")})
+		if player != null:
+			player.on_instrument_event(self, ev)
+	markets.events.clear()
+	if player != null:
+		player.process_orders(self, trading)
 
 
 func run_days(n: int) -> void:
@@ -205,7 +242,8 @@ func _month_end(year: int, month: int) -> void:
 		for c in ind.companies:
 			c.credit_climate = climate
 			if c.close_month(macro, month_index, month):
-				failed.append(c)
+				if not _try_rescue_capital(c):
+					failed.append(c)
 			elif rng.chance(SHOCK_RATE * (1.6 - c.mgmt)):
 				var kind: String = rng.pick(Company.SHOCK_KINDS)
 				var sev := c.apply_shock(kind)
@@ -272,14 +310,53 @@ func _process_scheduled() -> void:
 				var annual: Dictionary = ev["annual"]
 				if not annual.is_empty():
 					var dps: float = annual["dps"]
-					if dps > 0.0:
+					var bb: int = annual.get("buyback", 0)
+					if dps > 0.0 or bb > 0:
 						scheduled.append({"day": today + rng.range_i(30, 50), "type": "dividend",
-								"company": c, "dps": dps})
+								"company": c, "dps": dps, "buyback": bb})
 			"dividend":
-				var paid := c.pay_dividend(float(ev["dps"]))
-				exchange.on_ex_dividend(c, paid, today)
-				if player != null and paid > 0.0:
-					player.on_dividend(self, c.ticker, paid)
+				var paid := 0.0
+				if float(ev["dps"]) > 0.0:
+					paid = c.pay_dividend(float(ev["dps"]))
+					exchange.on_ex_dividend(c, paid, today)
+					if player != null and paid > 0.0:
+						player.on_dividend(self, c.ticker, paid)
+				var bb: int = ev.get("buyback", 0)
+				var st: Stock = exchange.by_ticker.get(c.ticker)
+				if bb > 0 and st != null and st.listed:
+					var before := c.shares_outstanding
+					var n := c.buy_back(bb, st.price)
+					if n > 0:
+						st.price *= 1.0 + 0.3 * float(n) / float(before)
+						post_news("firma", "%s kauft %s eigene Aktien zurück (%s)." % [c.name, Money.num(float(n), 0),
+								Money.fmt_big(n * st.price)], {"ticker": c.ticker})
+
+
+## Rettung durch Kapitalerhöhung: Aktionäre zeichnen neue Aktien mit Abschlag.
+## Gelingt nur, wenn der Kapitalbedarf im Verhältnis zum Börsenwert tragbar ist.
+func _try_rescue_capital(c: Company) -> bool:
+	var st: Stock = exchange.by_ticker.get(c.ticker)
+	if st == null or not st.listed:
+		return false
+	var need := Money.eur(-c.cash + 3 * c.min_cash())
+	var mcap := st.market_cap()
+	if need <= 0.0 or need > mcap * 0.5 or c.equity() <= 0:
+		return false
+	if not rng.chance(0.3 + 0.4 * c.mgmt):
+		return false
+	var p_old := st.price
+	var issue := p_old * 0.75
+	var n := ceili(need / issue)
+	var old_n := c.shares_outstanding
+	c.capital_increase(n, issue)
+	var terp := (p_old * old_n + issue * n) / float(old_n + n)
+	st.price = terp
+	st.fv = st.fv * old_n / float(old_n + n) + issue * n / float(old_n + n)
+	post_news("firma", "Kapitalerhöhung bei %s: %s neue Aktien zu %s € (Bezugsrechte für Altaktionäre)." % [
+			c.name, Money.num(float(n), 0), Money.num(issue)], {"ticker": c.ticker})
+	if player != null:
+		player.on_rights(self, c.ticker, p_old - terp)
+	return true
 
 
 func _insolvency(c: Company) -> void:

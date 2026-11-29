@@ -56,6 +56,14 @@ func date_de() -> String:
 	return "%02d.%02d.%04d" % [day, month, year]
 
 
+## Datum eines Tagesindex: "dd.mm.yyyy" oder kurz "dd.mm.yy"
+static func date_str(day_index: int, short: bool = false) -> String:
+	var d: Dictionary = Time.get_date_dict_from_unix_time(day_index * 86400)
+	if short:
+		return "%02d.%02d.%02d" % [d["day"], d["month"], int(d["year"]) % 100]
+	return "%02d.%02d.%04d" % [d["day"], d["month"], d["year"]]
+
+
 static func days_from_date(y: int, mo: int, d: int) -> int:
 	var unix := Time.get_unix_time_from_datetime_dict({
 		"year": y, "month": mo, "day": d, "hour": 0, "minute": 0, "second": 0})

@@ -2,13 +2,13 @@ class_name GameUI
 extends Control
 ## Hauptoberfläche: Hauptmenü, Zeitsteuerung, Navigation und Bildschirme.
 
-const SPEEDS: Array[int] = [0, 1, 3, 10, 40]  ## Spieltage pro Sekunde
-const SPEED_NAMES: Array[String] = ["Pause", "1×", "3×", "10×", "40×"]
+const SPEEDS: Array[float] = [0.0, 0.25, 0.5, 1.0, 5.0, 20.0]  ## Spieltage pro Sekunde
+const SPEED_NAMES: Array[String] = ["Pause", "¼×", "½×", "1×", "5×", "20×"]
 const REFRESH_INTERVAL := 0.12
 
 var world: GameWorld
 var speed := 0
-var _last_speed := 1
+var _last_speed := 2
 var _acc := 0.0
 var _refresh_acc := 0.0
 var _pause_requested := false
@@ -174,6 +174,7 @@ func _enter_game() -> void:
 
 	_screens = {
 		"overview": OverviewScreen.new(), "market": MarketScreen.new(), "company": CompanyScreen.new(),
+		"instrument": InstrumentScreen.new(),
 		"depot": DepotScreen.new(), "bank": BankScreen.new(), "news": NewsScreen.new(),
 	}
 	for k in _screens.keys():
@@ -205,7 +206,9 @@ func _build_top_bar() -> Control:
 	for i in SPEEDS.size():
 		var b := UI.button(SPEED_NAMES[i], set_speed.bind(i))
 		b.toggle_mode = true
-		b.custom_minimum_size.x = 58
+		b.custom_minimum_size.x = 52
+		if SPEEDS[i] > 0.0:
+			b.tooltip_text = "%s Tage pro Sekunde – ein Spieljahr dauert etwa %s" % [Money.num(SPEEDS[i], 2), _year_duration(SPEEDS[i])]
 		sp.add_child(b)
 		_speed_buttons.append(b)
 	h.add_child(UI.spacer())
@@ -253,25 +256,53 @@ func _build_nav() -> Control:
 		v.add_child(b)
 		_nav_buttons[e[0]] = b
 	v.add_child(UI.spacer())
-	v.add_child(UI.muted("Leertaste: Pause\n1–5: Tempo", 11))
+	v.add_child(UI.muted("Leertaste: Pause/Weiter\n1–6: Tempo", 11))
 	return p
 
 
+## Wechselt den Bildschirm am Ende des Frames. So kann ein Steuerelement (Tabellenzeile,
+## Knopf), das den Wechsel auslöst, seine Eingabe erst fertig verarbeiten, bevor es
+## aus dem Szenenbaum entfernt wird.
 func show_screen(id: String) -> void:
+	_show_screen.call_deferred(id)
+
+
+func _show_screen(id: String) -> void:
+	if not _screens.has(id):
+		return
 	if _current != "" and _screens.has(_current):
 		_content.remove_child(_screens[_current])
 	_current = id
 	_content.add_child(_screens[id])
 	_content.scroll_vertical = 0
 	for k in _nav_buttons.keys():
-		_nav_buttons[k].button_pressed = (k == id or (id == "company" and k == "market"))
+		_nav_buttons[k].button_pressed = (k == id or ((id == "company" or id == "instrument") and k == "market"))
 	_screens[id].force = true
 	_screens[id].refresh()
+
+
+## Öffnet die passende Detailseite: Firmenprofil für Aktien, sonst die Wertpapierseite.
+func open_instrument(ticker: String) -> void:
+	var inst := world.instrument(ticker)
+	if inst == null:
+		return
+	if inst.kind == "aktie":
+		open_company(ticker)
+	else:
+		_screens["instrument"].set_ticker(ticker)
+		show_screen("instrument")
 
 
 func open_company(ticker: String) -> void:
 	_screens["company"].set_ticker(ticker)
 	show_screen("company")
+
+
+static func _year_duration(days_per_sec: float) -> String:
+	var sec := 365.0 / days_per_sec
+	if sec >= 120.0:
+		return "%d Minuten" % roundi(sec / 60.0)
+	return "%d Sekunden" % roundi(sec)
 
 
 func set_speed(i: int) -> void:
@@ -290,7 +321,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k: int = event.keycode
 	if k == KEY_SPACE:
 		set_speed(0 if speed > 0 else _last_speed)
-	elif k >= KEY_1 and k <= KEY_5:
+	elif k >= KEY_1 and k <= KEY_6:
 		set_speed(k - KEY_1)
 
 
@@ -401,25 +432,62 @@ func _screenshot_mode(dir: String) -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, id])
+	# Echter Mausklick auf die erste Zeile der Börsenliste
+	show_screen("market")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = Vector2(400, 252)
+		ev.global_position = ev.position
+		Input.parse_input_event(ev)
+		await get_tree().process_frame
+	await get_tree().process_frame
+	print("Nach Klick auf Börsenzeile: Bildschirm = " + _current)
 	# Echtzeit-Ablauf prüfen: 2 Sekunden mit 40 Tagen/s
 	show_screen("overview")
 	var d0 := world.calendar.day_index
-	set_speed(4)
+	set_speed(5)
 	await get_tree().create_timer(2.0).timeout
 	set_speed(0)
 	print("Echtzeit: %d Tage in 2 s simuliert" % (world.calendar.day_index - d0))
 	# Order über die Maske aufgeben
 	open_company(s.ticker)
 	var cs: CompanyScreen = _screens["company"]
-	cs._shares.value = 2
-	cs._update_preview()
-	cs._submit()
-	print("Order über Maske: " + cs._result.text)
+	print("Order über Maske: " + cs._order.submit_for_test(2))
 	_refresh_all()
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("%s/company.png" % dir)
+	# Alle Anlageklassen der Börse
+	show_screen("market")
+	await get_tree().process_frame
+	var ms: MarketScreen = _screens["market"]
+	for k in ["etf", "anleihe", "rohstoff", "krypto", "optionsschein"]:
+		ms._set_kind(k)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("%s/market_%s.png" % [dir, k])
+	# Detailseiten mit Order über die Maske
+	for t in ["LMA", world.markets.bonds[2].ticker, "GOLD"]:
+		open_instrument(t)
+		await get_tree().process_frame
+		var isc: InstrumentScreen = _screens["instrument"]
+		print("Order %s über Maske: %s" % [t, isc._order.submit_for_test(2)])
+		_refresh_all()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("%s/instrument_%s.png" % [dir, t])
+	show_screen("depot")
+	await get_tree().process_frame
+	_refresh_all()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("%s/depot2.png" % dir)
 	world.dispose()
 	world = null
 	show_main_menu()

@@ -106,13 +106,20 @@ func soli_on_income_tax(tax: float) -> float:
 	return minf(tax * soli_rate / 100.0, (tax - free) * 0.119)
 
 
+## Zu versteuerndes Jahreseinkommen eines Arbeitnehmers aus dem Monatsbrutto (vereinfacht)
+func zve_from_gross(gross_month: float) -> float:
+	var ss := social_security
+	var sv := minf(gross_month, float(ss["ceiling_month"])) * float(ss["employee_rate"])
+	return maxf(0.0, gross_month * 12.0 - float(income_tax["werbungskosten"])
+			- float(income_tax["sonderausgaben"]) - sv * 12.0 * float(ss["vorsorge_share"]))
+
+
 ## Nettogehalt pro Monat (Steuerklasse I, ohne Kirchensteuer) aus dem Monatsbrutto
 func net_salary(gross_month: float) -> Dictionary:
 	var ss := social_security
 	var base := minf(gross_month, float(ss["ceiling_month"]))
 	var sv := base * float(ss["employee_rate"])
-	var zve := gross_month * 12.0 - float(income_tax["werbungskosten"]) \
-			- float(income_tax["sonderausgaben"]) - sv * 12.0 * float(ss["vorsorge_share"])
+	var zve := zve_from_gross(gross_month)
 	var lst := income_tax_year(zve)
 	var soli := soli_on_income_tax(lst)
 	var tax_m := (lst + soli) / 12.0

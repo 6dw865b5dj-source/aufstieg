@@ -566,16 +566,19 @@ func close_year(year: int) -> Dictionary:
 	if ni > 0:
 		var payout: float = strat["payout"]
 		total = mini(roundi(ni * payout), maxi(0, cash + credit_headroom() - min_cash()))
-	# Überschussliquidität ausschütten (Sonderdividende), wenn kaum verschuldet
+	# Überschussliquidität zurückgeben, wenn kaum verschuldet:
+	# je zur Hälfte Sonderdividende und Aktienrückkauf
 	var excess := cash - total - 3 * min_cash()
+	var buyback := 0
 	if excess > 0 and leverage() < 1.5:
-		total += excess
+		buyback = excess / 2
+		total += excess - buyback
 	if total > 0:
 		dps = floorf(Money.eur(total) / shares_outstanding * 100.0) / 100.0
 	var rev := int(y["revenue"])
 	var report := {
 		"year": year, "revenue": rev, "ebitda": pnl_ebitda(y), "ebit": pnl_ebit(y),
-		"net_income": ni, "eps": Money.eur(ni) / shares_outstanding, "dps": dps,
+		"net_income": ni, "eps": Money.eur(ni) / shares_outstanding, "dps": dps, "buyback": buyback,
 		"equity": equity(), "debt": debt, "cash": cash, "employees": employees,
 		"ebit_margin": float(pnl_ebit(y)) / float(maxi(rev, 1)),
 		"market_share": market_share,
@@ -598,3 +601,28 @@ func pay_dividend(dps: float) -> float:
 	retained -= total
 	manage_liquidity()
 	return dps
+
+
+## Aktienrückkauf zum Marktpreis. Eigene Aktien werden eingezogen. Gibt die Stückzahl zurück.
+func buy_back(amount: int, price: float) -> int:
+	amount = mini(amount, maxi(0, cash - 2 * min_cash()))
+	if amount <= 0 or price <= 0.0:
+		return 0
+	var n := mini(int(Money.eur(amount) / price), shares_outstanding / 10)
+	if n <= 0:
+		return 0
+	var cost := Money.c(n * price)
+	cash -= cost
+	retained -= cost
+	shares_outstanding -= n
+	return n
+
+
+## Kapitalerhöhung gegen Bareinlage: neue Aktien zum Ausgabepreis
+func capital_increase(new_shares: int, issue_price: float) -> int:
+	var amount := Money.c(new_shares * issue_price)
+	cash += amount
+	share_capital += amount
+	shares_outstanding += new_shares
+	manage_liquidity()
+	return amount

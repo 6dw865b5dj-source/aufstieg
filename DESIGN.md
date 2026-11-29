@@ -440,7 +440,7 @@ aufstieg/
 |---|---|---|
 | **M1 Kernsimulation** ✅ | Zeit, Makro, 5 Branchen, ~25 KI-Firmen (vereinfacht operativ), Buchhaltung, Kursbildung | Headless-Lauf über 20 Jahre mit plausiblen Zahlen |
 | **M2 Spielbar Ebene 1** ✅ | Spieler, Bank, Kredit, Bonität, Broker, Orders, Steuern, Basis-UI (Dashboard, Kursliste, Chart, Firmenprofil, Depot), Speichern | Erstes spielbares Spiel |
-| **M3 Tiefe Börse** | Anleihen, ETFs, Rohstoffe/Gold, Krypto, Optionen, Margin, Leerverkauf, Kapitalmaßnahmen, Analysten, News-System | Langzeitmotivation Ebene 1 |
+| **M3 Tiefe Börse** ✅ | Anleihen, ETFs, Rohstoffe/Gold, Krypto, Optionen, Margin, Leerverkauf, Kapitalmaßnahmen, Analysten, News-System | Langzeitmotivation Ebene 1 |
 | **M3b Immobilien** | Immobilienmarkt, Kauf, Finanzierung mit Zinsbindung, Vermietung, Steuern | Zweiter Aufstiegsweg |
 | **M4 Ebene 2** | Gewerbe, kleines Geschäft, Personal, ESt/GewSt/USt | Unternehmer-Pfad |
 | **M5 Ebene 3** | GmbH/AG, Fabriken, Lieferkette, F&E, Marketing, IPO, Holding | Volles Unternehmensspiel |
@@ -494,7 +494,29 @@ Spielbar: Hauptmenü, neues Spiel (Name, Seed), Zeitsteuerung (Pause, 1×, 3×, 
 | Oberfläche | Übersicht, Börse (sortier-/filterbar), Firmenprofil mit Chart und Ordermaske, Depot, Bank & Job, Nachrichten |
 | Speichern | Per Wiederholung: Seed + Spieleraktionen; Laden rechnet die Welt nach (deterministisch). Jährlicher Autosave. Spielstände gelten nur für dieselbe Spielversion. |
 
-Offen für später: echter Snapshot-Spielstand (versionsunabhängig), Kirchensteuer, Margin/Leerverkauf (M3), Tutorial.
+Offen für später: echter Snapshot-Spielstand (versionsunabhängig), Kirchensteuer, Tutorial.
+
+### 14.3 Stand M3 (29.11.2026)
+Alle Anlageklassen sind handelbar (Börse → Reiter je Anlageklasse, Detailseite mit Chart, Eckdaten und Ordermaske).
+
+| Bereich | Umgesetzt |
+|---|---|
+| ETFs | NLX-ETF (TER 0,10 %) und 5 Branchen-ETFs (TER 0,35 %), ausschüttend (vierteljährlich, die meisten Dividenden fallen im Frühjahr an), Korb folgt dem Index exakt, Teilfreistellung 30 % |
+| Anleihen | Staatsanleihen 2/5/10/30 Jahre und Unternehmensanleihen der 6 größten Firmen; Zinskurve aus Leitzins, neutralem Zins und Laufzeitprämie mit schwankender Zinserwartung; jährliche Kupons, Stückzinsen, Clean-/Dirty-Kurs, Rückzahlung, Neuemission; Ausfall bei Insolvenz mit 35 % Quote |
+| Rohstoffe | Gold-ETC (physisch, nach 1 Jahr steuerfrei, sicherer Hafen), Öl/Gas, Industriemetalle, Agrar (Terminkontrakte mit Rollverlusten) – folgen den Rohstoffpreisen der Volkswirtschaft |
+| Krypto | 6 fiktive Coins (neue kommen, wertlose werden eingestellt), Phasen ruhig/Hype/Crash (verdeckt, sichtbar nur die Stimmung), Handel rund um die Uhr, 0,5 % Börsengebühr, Hackerangriffe (eigene Wallet schützt), Steuer: privates Veräußerungsgeschäft mit persönlichem Steuersatz, Freigrenze 1.000 €, nach 1 Jahr steuerfrei |
+| Optionsscheine | Calls/Puts auf NLX und die 4 größten Aktien, Basispreise 90/100/110 %, quartalsweise neue Serien (6 Monate), Black-Scholes mit impliziter Volatilität, Hebel (Omega), Barausgleich bei Fälligkeit |
+| Wertpapierkredit | ab 5.000 € Depot und Bonität 70; Beleihungswerte je Anlageklasse (Aktien 40–60 %, ETFs 70 %, Staatsanleihen 80 %, Gold 50 %, Krypto/Optionsscheine 0 %), Zins Leitzins + 3 %, Nachschussforderung und Zwangsglattstellung nach 3 Handelstagen, ungedeckte Restschuld geht aufs Girokonto |
+| Leerverkauf | Aktien und ETFs, ab 25.000 € Nettovermögen, Erlös als Sicherheit gesperrt, Sicherheiten 130 %, Leihgebühr 1,5–4 % p. a., Dividendenausgleich |
+| Kapitalmaßnahmen | Aktiensplits ab 500 € Kurs (Historie wird angepasst), Aktienrückkäufe aus Überschussliquidität, Kapitalerhöhungen in der Krise mit 25 % Abschlag statt Insolvenz (Bezugsrechte werden für den Spieler verkauft) |
+| Analysten | Empfehlung, Kursziel und Stimmenverteilung je Aktie; jeder Analyst irrt mit eigenem Fehler |
+| Steuern | Fünf Steuerarten: Aktien (Aktientopf), Fonds (Teilfreistellung), Sonstige und Termingeschäfte (allgemeiner Topf), private Veräußerungsgeschäfte (Jahressteuerbescheid) |
+| Spielstart | Dividenden für das Geschäftsjahr vor Spielbeginn werden im Frühjahr gezahlt (sonst ein Jahr ohne Dividenden) |
+
+Balancing unverändert im Ziel (10 Welten × 40 Jahre): Rendite 7,9 %, Volatilität 16,6 %, 3,5 Crashs, Insolvenzen 1,1 % p. a. Tests: 42 Spieler- und 119 Marktprüfungen.
+
+Vereinfachungen: keine Vorabpauschale für ETFs, Optionsscheine nur als Kauf (kein Stillhaltergeschäft), keine Wechselkurse, keine Börsenbriefe/Bankberatung.
+
 
 ---
 
