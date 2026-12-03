@@ -13,7 +13,9 @@ Realistische Wirtschaftssimulation in Godot 4. Spieldesign siehe [DESIGN.md](DES
 ```powershell
 & "D:\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --path .
 ```
-Oder das Projekt im Godot-Editor öffnen und F5 drücken. Spielstände liegen unter `%APPDATA%\Godot\app_userdata\Aufstieg\saves`.
+Oder das Projekt im Godot-Editor öffnen und F5 drücken.
+
+**Im Browser / auf dem iPad:** https://6dw865b5dj-source.github.io/aufstieg/ (Spielstände liegen im jeweiligen Browser). Neue Webversion veröffentlichen: `bash tools/deploy_web.sh` (baut den Web-Export und lädt ihn auf den Zweig `gh-pages`). Spielstände liegen unter `%APPDATA%\Godot\app_userdata\Aufstieg\saves`.
 
 Steuerung: Leertaste = Pause/Weiter, Tasten 1–6 = Tempo (Pause, ¼, ½, 1, 5, 20 Tage pro Sekunde; bei ½× dauert ein Spieljahr etwa 12 Minuten). Bei wichtigen Ereignissen (Order ausgeführt, Rate geplatzt, Jobverlust) hält das Spiel automatisch an.
 
