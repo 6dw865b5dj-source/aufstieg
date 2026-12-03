@@ -26,8 +26,13 @@ var _status_time := 0.0
 var _overlay: Control
 
 
+const SETTINGS := "user://settings.cfg"
+const UI_SCALES: Array[float] = [1.0, 1.15, 1.3]
+
+
 func _ready() -> void:
 	theme = UITheme.make()
+	_apply_ui_scale(_load_ui_scale())
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg := Panel.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -110,7 +115,12 @@ func show_main_menu() -> void:
 		row.add_child(info)
 		var slot := str(s["slot"])
 		row.add_child(UI.button("Laden", load_game.bind(slot)))
-	box.add_child(UI.button("Beenden", func() -> void: get_tree().quit()))
+	if not OS.has_feature("web"):
+		box.add_child(UI.button("Beenden", func() -> void: get_tree().quit()))
+	else:
+		var hint := UI.muted("Browserversion: Spielstände werden in diesem Browser gespeichert. Tipp: In Safari über „Teilen“ und „Zum Home-Bildschirm“ als App im Vollbild starten.", 13)
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(hint)
 
 
 func start_new_game(p_name: String, seed_value: int, p_test_start: bool = false) -> void:
@@ -233,13 +243,42 @@ func _build_top_bar() -> Control:
 	var pm := menu.get_popup()
 	pm.add_item("Speichern", 0)
 	pm.add_item("Hauptmenü", 1)
-	pm.add_item("Beenden", 2)
+	if not OS.has_feature("web"):
+		pm.add_item("Beenden", 2)
+	pm.add_separator("Anzeigegröße")
+	for i in UI_SCALES.size():
+		pm.add_item("%d %%" % roundi(UI_SCALES[i] * 100.0), 10 + i)
 	pm.id_pressed.connect(_on_menu)
 	h.add_child(menu)
 	return p
 
 
+## Anzeigegröße (für Tablets): Standard 115 % auf Touch-Geräten, sonst 100 %
+func _load_ui_scale() -> float:
+	var cf := ConfigFile.new()
+	var default := 1.15 if DisplayServer.is_touchscreen_available() else 1.0
+	if cf.load(SETTINGS) != OK:
+		return default
+	return float(cf.get_value("ui", "scale", default))
+
+
+func _apply_ui_scale(s: float) -> void:
+	get_tree().root.content_scale_factor = s
+
+
+func set_ui_scale(s: float) -> void:
+	_apply_ui_scale(s)
+	var cf := ConfigFile.new()
+	cf.load(SETTINGS)
+	cf.set_value("ui", "scale", s)
+	cf.save(SETTINGS)
+	_toast("Anzeigegröße %d %%" % roundi(s * 100.0), UITheme.GREEN)
+
+
 func _on_menu(id: int) -> void:
+	if id >= 10 and id < 10 + UI_SCALES.size():
+		set_ui_scale(UI_SCALES[id - 10])
+		return
 	match id:
 		0:
 			save_game()
