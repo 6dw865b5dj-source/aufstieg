@@ -1,0 +1,54 @@
+name: Tests und Webversion
+
+# Bei jedem Push und Pull Request laufen alle Tests.
+# Nur auf main wird zusätzlich die Webversion gebaut und auf GitHub Pages (Zweig gh-pages) veröffentlicht.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot zwischenspeichern
+        uses: actions/cache@v4
+        with:
+          path: |
+            .godot-bin
+            ~/.local/share/godot/export_templates
+          key: godot-4.7.2-web
+
+      - name: Godot und Web-Exportvorlagen holen
+        run: echo "GODOT=$(bash tools/get_godot.sh --templates | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Tests
+        run: bash tools/run_tests.sh
+
+      - name: Webversion bauen
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          mkdir -p build/web
+          "$GODOT" --headless --path . --export-release "Web" build/web/index.html
+          test -f build/web/index.wasm
+          touch build/web/.nojekyll
+
+      - name: Auf GitHub Pages veröffentlichen
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: build/web
+          publish_branch: gh-pages
+          commit_message: "Webversion aus ${{ github.sha }}"
